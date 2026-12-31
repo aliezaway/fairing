@@ -85,7 +85,7 @@ export class Solver {
   }
 }
 
-/** Whether the contract insists on a complete fill: it beats the limit by more than 0.1%. */
+/** Whether the contract insists on a complete fill: 99.9% of the payout still beats the limit. */
 export function mustFill(order: Terms, { prices, groups }: Solution): boolean {
   const bought = payout(order, order.amount, prices);
   return (

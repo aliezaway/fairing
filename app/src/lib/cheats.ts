@@ -64,10 +64,10 @@ export const CHEATS: Cheat[] = [
   {
     id: 'overfill',
     title: 'Overfill a friend',
-    story: 'Fill one order for more than it offered.',
+    story: 'Fill one order for 10% more than it offered.',
     apply: (honest, orders, victim) => ({
       ...honest,
-      fills: replace(honest.fills, victim, orders[victim]!.amount + 1n),
+      fills: replace(honest.fills, victim, (orders[victim]!.amount * 11n) / 10n + 1n),
     }),
   },
 ];

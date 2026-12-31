@@ -4,7 +4,7 @@ import type { DemoOrder } from '../lib/book.ts';
 import { Network, type Wallet } from '../lib/network.ts';
 import type { Solver } from '../lib/solver.ts';
 import { type Listener, runStory } from '../lib/story.ts';
-import { connectFreighter } from '../lib/wallet.ts';
+import { connectWallet } from '../lib/wallet.ts';
 
 interface Props {
   contract: Uint8Array;
@@ -34,7 +34,7 @@ export function LiveRun({ contract, solver, orders, wallet, onWallet }: Props) {
     setConnecting(true);
     setProblem('');
     try {
-      onWallet(await connectFreighter());
+      onWallet(await connectWallet());
     } catch (error) {
       setProblem(message(error));
     } finally {
@@ -50,7 +50,7 @@ export function LiveRun({ contract, solver, orders, wallet, onWallet }: Props) {
       const visitor = wallet && {
         ...wallet,
         signTransaction: (tx: Transaction) => {
-          setNote('Freighter is waiting for your approval.');
+          setNote('Varial is waiting for your approval.');
           return wallet.signTransaction(tx).finally(() => setNote(''));
         },
       };
@@ -83,10 +83,10 @@ export function LiveRun({ contract, solver, orders, wallet, onWallet }: Props) {
         This creates throwaway accounts and a new market on Stellar testnet, places the orders
         above, forces one dishonest result onto the ledger, then settles and pays everyone. It takes
         about a minute and a half and links to the transactions. With the{' '}
-        <a href="https://www.freighter.app/" target="_blank" rel="noreferrer">
-          Freighter
+        <a href="https://varialwallet.com/" target="_blank" rel="noreferrer">
+          Varial
         </a>{' '}
-        wallet on Test Net, you can trade along.
+        wallet (formerly Freighter) on Test Net, you can trade along.
       </p>
       <div className="bar">
         <button className="primary" onClick={() => void start()} disabled={running || connecting}>
@@ -98,14 +98,14 @@ export function LiveRun({ contract, solver, orders, wallet, onWallet }: Props) {
           </button>
         ) : (
           <button onClick={() => void connect()} disabled={running || connecting}>
-            Trade along with Freighter
+            Trade along with Varial
           </button>
         )}
       </div>
       {wallet && (
         <p className="small">
           Connected as {wallet.publicKey().slice(0, 4)}…{wallet.publicKey().slice(-4)}. Your order
-          is the first one in the table above, and you can change it there. Freighter will ask you
+          is the first one in the table above, and you can change it there. Varial will ask you
           twice: to accept two demo tokens, and to place the order.
         </p>
       )}

@@ -11,7 +11,12 @@ other, but all three can trade together.
 
 ## How to run
 
-You need Node 22.12 or newer. No keys, wallet or configuration.
+**In the browser: <https://aliezaway.github.io/fairing/>.** Edit the orders, propose your own dishonest
+result to the contract on testnet, or run the whole flow. There is nothing to install and no wallet is
+needed. With the [Varial](https://varialwallet.com/) wallet (formerly Freighter) set to Test Net you
+can trade along with an order of your own.
+
+**On your computer** you need Node 22.12 or newer. No keys, wallet or configuration.
 
 ```bash
 npm install
@@ -22,10 +27,7 @@ The demo takes about a minute and a half on Stellar testnet. It deploys a new ma
 firms place 24 orders, tries five ways to cheat, forces one of them onto the ledger, then settles
 honestly and pays everyone. It prints links to the transactions as it goes.
 
-For the website, run `npm run dev` and open the address it prints. You can edit the orders, propose
-your own dishonest result to the contract on testnet, and run the whole flow from the browser. With
-the [Freighter](https://www.freighter.app/) wallet set to Test Net you can trade along with an order
-of your own.
+`npm run dev` starts the same website locally.
 
 ## Already on testnet
 
@@ -83,7 +85,7 @@ whatever finds no match.
    | ---------------------------------------------------------------------------------- | ---------------- |
    | No order is filled for more than it offered, or paid more than an account can hold | `BadFill`        |
    | No order trades at a price below its lowest rate                                   | `WorseThanLimit` |
-   | Every order that beats its lowest rate by more than 0.1% is filled completely      | `OrderSkipped`   |
+   | An order that still beats its lowest rate with 0.1% taken off is filled completely | `OrderSkipped`   |
    | For each currency, sellers pay in at least what buyers take out                    | `NotFunded`      |
 
 4. **Pay.** Everyone receives what they bought and what they did not sell. If nobody settles in time,
@@ -103,10 +105,11 @@ computation one transaction may use. `npm run costs` reads this from testnet.
 ## What it builds on
 
 Clearing many assets at one set of prices is the idea of SPEEDEX, which the Stellar Development
-Foundation described as [CAP-44](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0044.md)
-and [CAP-45](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0045.md). Both are
-drafts that would change the network itself. Fairing gets there with an ordinary contract, by
-verifying prices instead of computing them.
+Foundation described as
+[CAP-44](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0044.md) and
+[CAP-45](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0045.md). Both are drafts
+that would change the network itself. Fairing gets there with an ordinary contract, by verifying prices
+instead of computing them.
 
 [CoW Protocol](https://docs.cow.fi/cow-protocol/reference/core/auctions/competition-rules) runs batch
 auctions on Ethereum. Its contract checks each order's limit, while equal prices are a rule that
@@ -119,8 +122,9 @@ No code was taken from either project.
 
 - Testnet only, and nobody has audited the contract.
 - The tokens in the demo are issued by throwaway accounts, and the firms are simulated.
-- Freighter is the only wallet the website supports. That part was tested with a stand-in that speaks
-  the extension's protocol and signs with a throwaway key, not yet with the extension itself.
+- Varial, formerly Freighter, is the only wallet the website supports. That part was tested with a
+  stand-in that speaks the extension's protocol and signs with a throwaway key, not yet with the
+  extension itself.
 - Nobody runs a solver as a service. The demo and the website each solve their own batch.
 - When several sets of prices are fair, the solver picks one. See
   [what a solver can still do](docs/design.md#what-a-solver-can-still-do).

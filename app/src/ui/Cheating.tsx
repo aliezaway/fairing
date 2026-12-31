@@ -124,6 +124,7 @@ export function Cheating({ contractId, account, contract, orders, honest }: Prop
             <a href={network.link('contract', contractId)} target="_blank" rel="noreferrer">
               {contractId.slice(0, 6)}…{contractId.slice(-6)}
             </a>
+            . If a proposal breaks several rules, it names the first one it finds.
           </p>
 
           <h3>Prices, in USD</h3>

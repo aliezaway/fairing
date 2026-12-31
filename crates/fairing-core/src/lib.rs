@@ -24,8 +24,8 @@
 //! to a higher group is left out; an order from a higher to a lower group makes
 //! the solution invalid. So nothing ever leaves the higher groups to pay for
 //! what an order that is left out would take from them. All it could get is
-//! what rounding leaves over there: together, all orders left out could receive
-//! less than one smallest unit for every other order. Rules 2 and 3 apply
+//! what rounding leaves over there, which for every other order is worth less
+//! than one smallest unit of the asset that order buys. Rules 2 and 3 apply
 //! within each group.
 //!
 //! All arithmetic is on integers and cannot overflow for inputs within the
@@ -364,6 +364,21 @@ mod tests {
         let prices = [3, 3, 4];
         assert!(check(&orders, &prices, &ONE, &[1, 2, 1]).is_ok());
         assert!(check(&orders, &prices, &[0, 1, 1], &[0, 2, 1]).is_ok());
+    }
+
+    /// What rounding leaves over is small in value. In units it can be a lot:
+    /// here half a unit of asset 2 is worth 500 units of asset 1.
+    #[test]
+    fn leftovers_are_small_in_value_not_in_units() {
+        let orders = [
+            order(0, 1, 500, RATE_SCALE * 9 / 10),
+            order(1, 2, 1500, RATE_SCALE / 1000),
+            order(2, 1, 1, RATE_SCALE * 1000),
+        ];
+        let prices = [1, 1, 1000];
+        let dust = check(&orders, &prices, &[0, 1, 1], &[0, 1500, 1]).unwrap();
+        assert_eq!(dust[..3], [0, 500, 0]);
+        assert!(dust[1] * prices[1] < prices[2]);
     }
 
     #[test]

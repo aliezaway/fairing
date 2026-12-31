@@ -21,12 +21,13 @@
   },
   "dependencies": {
     "@fontsource-variable/schibsted-grotesk": "^6.0.2",
-    "@stellar/freighter-api": "^6.0.2",
     "@stellar/stellar-sdk": "^17.5.0",
+    "@stellar/varial-sdk": "^7.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "overrides": {
+    "axios": "^1.23.0",
     "semver": "^7.8.6"
   },
   "devDependencies": {

@@ -101,6 +101,11 @@ h3 {
   color: var(--muted);
 }
 
+/* Contract addresses have no spaces and would widen the page on a phone. */
+p {
+  overflow-wrap: anywhere;
+}
+
 .small,
 footer {
   color: var(--muted);

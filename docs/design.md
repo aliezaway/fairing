@@ -11,8 +11,8 @@ make the result invalid. Cancelled orders are ignored. For all others the contra
 
 1. `0 <= fill <= amount`, and the payout is at most 2^63 - 1, the most an account can hold
 2. `fill = 0`, or `p[sell] / p[buy] >= min_rate`
-3. `fill = amount`, or the payout for the whole amount beats `min_rate` by at most 0.1%, or that payout
-   would be more than an account can hold
+3. `fill = amount`, or 99.9% of the payout for the whole amount is no more than `min_rate` asks for, or
+   that payout would be more than an account can hold
 4. for every asset, the sum of fills selling it is at least the sum of payouts buying it
 
 Everything is computed with integers, and the permitted ranges are small enough that nothing
@@ -23,18 +23,19 @@ at the same price, whoever came first. What they receive is rounded down to whol
 
 **Why limits apply before rounding.** An order can receive up to one smallest unit less than its limit
 times its fill: 0.0000001 for ordinary Stellar assets. A stricter rule sounds better but is worse. An
-order for a few units often has no exact price, and if someone else's order had to be filled exactly
-to serve it, the whole batch would be stuck. We tried: with twelve such orders added to ordinary
-batches, our solver then failed on 35 of 2,000. With the rule above, it settles all 2,000. Rule 3 looks at
-the rounded payout instead, so nobody has to trade when rounding eats the gain.
+order for a few units often has no exact price, and if someone else's order had to be filled exactly to
+serve it, the whole batch would be stuck. We tried: with twelve such orders added to ordinary batches,
+our solver then failed on 35 of 2,000. With the rule above, it settles all 2,000. Rule 3 looks at the
+rounded payout instead, so nobody has to trade when rounding eats the gain.
 
 **Nothing to skim.** Each trade brings in and takes out the same value at the batch prices, apart from
-rounding. Rule 4 says no asset runs short. So no asset can have more than rounding dust left over
-either. In the testnet run with 100 orders, 0.0000415 of one token remained.
+rounding. Rule 4 says no asset runs short. So whatever is left over is worth less, at the batch prices,
+than one smallest unit of what each filled order buys. In the testnet run with 100 orders, 0.0000415 of
+one token remained.
 
-**Doing nothing is not a way out.** If any order within a group beats its limit by more than 0.1% at
-the proposed prices, a result without trades breaks rule 3. It passes only at prices where no such
-order clearly wants to trade.
+**Doing nothing is not a way out.** If any order within a group clearly beats its limit, as rule 3
+defines it, at the proposed prices, a result without trades breaks rule 3. It passes only at prices
+where no such order clearly wants to trade.
 
 **Why groups.** Suppose someone wants a currency at any price, and nobody in the batch sells it. That
 order beats its limit at every normal price, so without groups rule 3 would force the prices to
@@ -44,13 +45,16 @@ the higher groups to pay for what the order wants. A test goes through every pos
 random batches to confirm that no order with a way back is ever left out.
 
 There is one exception, and it is tiny. Payouts are rounded down, and what that leaves over in the
-higher groups could pay for something. All orders left out could together receive less than one
-smallest unit for every other order in the batch. The test
-`an_order_left_out_can_miss_only_rounding_leftovers` shows such a case.
+higher groups could pay for something. Per other order in the batch, that is worth less than one
+smallest unit of the asset this other order buys. This limits the value, not the number of units: half
+a unit of an expensive asset can be hundreds of units of a cheap one. The tests
+`an_order_left_out_can_miss_only_rounding_leftovers` and `leftovers_are_small_in_value_not_in_units`
+show such cases.
 
 **Why 0.1%.** With exact limits, a fair result in whole units may not exist: an order exactly at its
 limit is filled partly, and rounding moves the price a little. The tolerance leaves room for that. An
-order within a group can therefore miss out only if trading would have gained it at most 0.1%.
+order within a group can therefore miss out only if trading would have gained it about 0.1% or less
+(exactly: 1/999).
 
 ## A batch from start to end
 
@@ -62,8 +66,8 @@ order within a group can therefore miss out only if trading would have gained it
 | Expired | `settle_ledgers` after closing without a result  | `claim` refunds everything            |
 
 `claim` can be called by anyone and always pays the order's owner. Orders that were already paid are
-skipped, so two people claiming at the same time do not get in each other's way. `check` applies the rules to any
-list of orders without changing anything. The website uses it for its cheating section.
+skipped, so two people claiming at the same time do not get in each other's way. `check` applies the
+rules to any list of orders without changing anything. The website uses it for its cheating section.
 
 Orders of a batch are stored together in one ledger entry. Otherwise each order would need its own
 entry, and a transaction to settle 100 orders would have to load all of them.
@@ -104,24 +108,25 @@ amounts: prices have 15 digits, which is not always enough to match more than 10
 - **Choose among fair prices.** If a seller accepts 0.90 and a buyer offers 1.10, many prices in between
   can pass, and the first result to arrive is final. In a batch with many orders the range is narrow.
   With two orders it can be wide. A limit is therefore a promise you should be happy with.
-- **Choose among orders at the edge.** Orders within 0.1% of their limit may be filled or not.
+- **Choose among orders at the edge.** Orders within about 0.1% of their limit may be filled or not.
 - **Trade in the batch itself.** Its orders follow the same rules and get the same prices.
 
 ## Other risks
 
 - **Orders are public.** Someone can look at a batch and place an order just before it closes. They get
   the same price as everyone, but they can influence it.
-- **Sabotage with absurd limits.** Someone can place a chain of tiny orders against themselves that only
-  match at rates in the millions. Prices are whole numbers up to 10^15, so a chain across several
+- **Sabotage with absurd limits.** Someone can place a chain of tiny orders against themselves that
+  only match at rates in the millions. Prices are whole numbers up to 10^15, so a chain across several
   currencies can use up the precision the other orders need. With four such orders, our solver found no
-  result for 72 of 100 batches (`npm test` builds them). Nobody loses tokens, because an unsettled batch is refunded, but everyone
-  has lost time. A real market needs a minimum order size and narrower limits per currency.
-- **Filling a batch with tiny orders.** This closes it early and costs the sender a fee for every order.
-  Later orders go to the next batch.
+  result for 72 of 100 batches (`npm test` builds them). Nobody loses tokens, because an unsettled
+  batch is refunded, but everyone has lost time. A real market needs a minimum order size and narrower
+  limits per currency.
+- **Filling a batch with tiny orders.** This closes it early and costs the sender a fee for every
+  order. Later orders go to the next batch.
 - **Token issuers.** An issuer that can freeze or claw back a token can do so while Fairing holds it. A
   frozen customer, or one without a trustline for what they bought, blocks only their own payout, if
-  claimed separately. A clawback from the contract
-  can leave too little for others who are owed that token.
+  claimed separately. A clawback from the contract can leave too little for others who are owed that
+  token.
 - **Unusual tokens.** Tokens that charge a fee on transfer would leave the contract short. A market's
   tokens are fixed when it is created, so such tokens should not be listed.
 - **Expiry of storage.** Every write makes sure that an entry lives for at least another 15 days or so.
