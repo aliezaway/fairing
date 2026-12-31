@@ -1,0 +1,28 @@
+[workspace]
+resolver = "2"
+members = ["crates/*", "contracts/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+rust-version = "1.92.0"
+publish = false
+
+[workspace.dependencies]
+fairing-core = { path = "crates/fairing-core" }
+fairing-solver = { path = "crates/solver" }
+soroban-sdk = "=30.0.0"
+proptest = "1.12"
+
+[profile.release]
+opt-level = "z"
+overflow-checks = true
+debug = 0
+strip = "symbols"
+panic = "abort"
+codegen-units = 1
+lto = true
+
+[profile.test]
+opt-level = 2

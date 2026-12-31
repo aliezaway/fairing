@@ -1,0 +1,11 @@
+[package]
+name = "fairing-solver"
+description = "Finds batch prices and fills. Untrusted: the contract checks every result."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+fairing-core.workspace = true

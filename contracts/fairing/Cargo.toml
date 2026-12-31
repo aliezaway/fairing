@@ -1,0 +1,21 @@
+[package]
+name = "fairing"
+description = "Multi-currency batch exchange that verifies its own clearing prices."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+fairing-core.workspace = true
+soroban-sdk.workspace = true
+
+[dev-dependencies]
+fairing-core.workspace = true
+fairing-solver.workspace = true
+soroban-sdk = { workspace = true, features = ["testutils"] }
