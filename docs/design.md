@@ -87,10 +87,10 @@ prints the numbers while the public node still has them.
 
 | Call               | Computation | Memory | Bytes written | Events | Fee in XLM |
 | ------------------ | ----------- | ------ | ------------- | ------ | ---------- |
-| `place`, order 1   | 0.2%        | 3.1%   | 0.9%          | 3.5%   | 0.099      |
+| `place`, order 1   | 0.2%        | 3.1%   | 0.9%          | 3.5%   | 0.101      |
 | `place`, order 100 | 0.7%        | 3.9%   | 14.3%         | 3.5%   | 0.021      |
-| `settle`           | 1.2%        | 3.3%   | 1.8%          | 1.8%   | 0.238      |
-| `claim`, 20 orders | 1.4%        | 4.7%   | 2.7%          | 57.2%  | 0.020      |
+| `settle`           | 1.2%        | 3.4%   | 1.8%          | 1.8%   | 0.239      |
+| `claim`, 20 orders | 1.4%        | 4.6%   | 2.5%          | 57.2%  | 0.020      |
 
 The fees of the first order and of `settle` are mostly rent for new ledger entries.
 
@@ -105,9 +105,9 @@ accepts:
 | 2 to 5 | 2 to 12                               | 19,998 of 20,000 |
 | 2 to 4 | 2 to 20, of a few smallest units each | 9,978 of 10,000  |
 
-If no result is found, the batch expires and everyone is refunded. That can also happen with very large
-amounts: prices have 15 digits, which is not always enough to match more than 10^15 smallest units
-(100 million tokens) exactly.
+If no result is found, the batch expires and everyone is refunded. Large amounts are not a problem until
+they come close to what an account can hold: with orders of up to 3 * 10^18 smallest units (300 billion
+tokens), 200 of 200 batches were solved.
 
 ## What a solver can still do
 
@@ -121,12 +121,16 @@ amounts: prices have 15 digits, which is not always enough to match more than 10
 
 - **Orders are public.** Someone can look at a batch and place an order just before it closes. They get
   the same price as everyone, but they can influence it.
-- **Sabotage with absurd limits.** Someone can place a chain of tiny orders against themselves that
-  only match at rates in the millions. Prices are whole numbers up to 10^15, so a chain across several
-  currencies can use up the precision the other orders need. With four such orders, our solver found no
-  result for 72 of 100 batches (`npm test` builds them). Nobody loses tokens, because an unsettled
-  batch is refunded, but everyone has lost time. A real market needs a minimum order size and narrower
-  limits per currency.
+- **Sabotage with absurd limits.** Someone can place a chain of tiny orders against themselves that only
+  match at absurd rates, in currencies nobody else trades in that batch. Every link pushes prices further
+  apart. In an earlier version, four such orders at a rate of a million left our solver without a result
+  for 72 of 100 batches. Three things have changed. Prices have two more digits. The solver now measures
+  the balance of each currency on its own, so orders with a huge nominal value no longer hide that the
+  others are off. And every market sets a highest rate that an order may ask for: 100 in the example
+  market, where the highest fair rate is about 20. The same attack now blocks 8 of 1,000 batches, and
+  chains across up to eight currencies block none of 500 random ones. A market that allows a million can
+  still be blocked by a chain of five, so the highest rate should be only a few times above what is fair.
+  Nobody loses tokens either way, because a batch without a result is refunded.
 - **Filling a batch with tiny orders.** This closes it early and costs the sender a fee for every
   order. Later orders go to the next batch.
 - **Token issuers.** An issuer that can freeze or claw back a token can do so while Fairing holds it. A

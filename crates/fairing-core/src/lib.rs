@@ -37,10 +37,13 @@
 pub const MAX_ASSETS: usize = 8;
 /// `min_rate` is "units of `buy` per unit of `sell`" times this.
 pub const RATE_SCALE: i128 = 1_000_000_000_000;
-/// Largest accepted `min_rate` (a rate of one million).
+/// Largest `min_rate` any market can accept (a rate of one million). A market
+/// sets its own, lower bound: see `max_rate` in the contract.
 pub const MAX_RATE: i128 = 1_000_000 * RATE_SCALE;
-/// Largest accepted price. Prices are relative, so only ratios matter.
-pub const MAX_PRICE: i128 = 1_000_000_000_000_000;
+/// Largest accepted price. Prices are relative, so only ratios matter. The more
+/// digits there are, the further apart currencies can be without losing
+/// precision; with this many, 100 of the largest orders still add up in `i128`.
+pub const MAX_PRICE: i128 = 100_000_000_000_000_000;
 /// Largest order and largest payout: what a classic Stellar balance can hold.
 pub const MAX_AMOUNT: i128 = i64::MAX as i128;
 /// How far a limit must be beaten before a complete fill is mandatory.
@@ -361,7 +364,7 @@ mod tests {
             amount: 10_000_000_000,
             ..o
         });
-        let powers = || (0..16).map(|e| 10_i128.pow(e));
+        let powers = || (0..18).map(|e| 10_i128.pow(e));
         for a in powers() {
             for b in powers() {
                 for c in powers() {
@@ -457,7 +460,7 @@ mod tests {
             sizes in prop::array::uniform3(5.0..15.0_f64),
             rates in prop::array::uniform2(-3.0..3.0_f64),
             surplus in 0.005..0.5_f64,
-            log_prices in prop::array::uniform3(0.0..15.0_f64),
+            log_prices in prop::array::uniform3(0.0..17.0_f64),
             groups in prop::array::uniform3(0u32..3),
         ) {
             let limits = [rates[0], rates[1], -rates[0] - rates[1] + (1.0 - surplus).log10()];

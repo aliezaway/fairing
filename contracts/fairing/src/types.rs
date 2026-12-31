@@ -4,6 +4,8 @@ use soroban_sdk::{contracttype, Address, Vec};
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Config {
     pub assets: Vec<Address>,
+    /// Highest `min_rate` an order may ask for.
+    pub max_rate: i128,
     pub batch_ledgers: u32,
     pub settle_ledgers: u32,
 }

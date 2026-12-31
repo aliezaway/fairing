@@ -17,7 +17,7 @@ mod types;
 pub use error::Error;
 pub use types::{Batch, Config, Order, Settlement, Ticket};
 
-use fairing_core::{payout, Checker, MAX_ASSETS};
+use fairing_core::{payout, Checker, MAX_ASSETS, MAX_RATE};
 use soroban_sdk::{
     contract, contractevent, contractimpl, panic_with_error, token, Address, Env, Vec,
 };
@@ -71,10 +71,21 @@ pub struct Fairing;
 impl Fairing {
     /// Creates a market for a fixed list of tokens.
     ///
+    /// No order may ask for more than `max_rate`, which has the same unit as
+    /// `min_rate` in `place`. Set it a few times above the highest rate between
+    /// any two of the tokens. The lower it is, the less a few orders with absurd
+    /// limits can distort the prices of a batch.
+    ///
     /// A batch takes orders for `batch_ledgers` ledgers after its first order,
     /// then accepts settlements for `settle_ledgers` ledgers. If nobody settles
     /// in time, every order can be claimed back in full.
-    pub fn __constructor(env: Env, assets: Vec<Address>, batch_ledgers: u32, settle_ledgers: u32) {
+    pub fn __constructor(
+        env: Env,
+        assets: Vec<Address>,
+        max_rate: i128,
+        batch_ledgers: u32,
+        settle_ledgers: u32,
+    ) {
         let count = assets.len();
         let distinct = assets
             .iter()
@@ -84,13 +95,17 @@ impl Fairing {
             panic_with_error!(&env, Error::BadConfig);
         }
         let sensible = 1..=storage::KEEP_LEDGERS;
-        if !sensible.contains(&batch_ledgers) || !sensible.contains(&settle_ledgers) {
+        if !(1..=MAX_RATE).contains(&max_rate)
+            || !sensible.contains(&batch_ledgers)
+            || !sensible.contains(&settle_ledgers)
+        {
             panic_with_error!(&env, Error::BadConfig);
         }
         storage::set_config(
             &env,
             &Config {
                 assets,
+                max_rate,
                 batch_ledgers,
                 settle_ledgers,
             },
@@ -117,7 +132,7 @@ impl Fairing {
             amount,
             min_rate,
         };
-        if !order.terms().is_placeable(config.assets.len()) {
+        if !order.terms().is_placeable(config.assets.len()) || min_rate > config.max_rate {
             return Err(Error::BadOrder);
         }
 
@@ -294,7 +309,8 @@ impl Fairing {
     ) -> Result<Vec<i128>, Error> {
         let config = storage::config(&env);
         let assets = config.assets.len();
-        if !orders.iter().all(|o| o.terms().is_batchable(assets)) {
+        let possible = |o: Order| o.terms().is_batchable(assets) && o.min_rate <= config.max_rate;
+        if !orders.iter().all(possible) {
             return Err(Error::BadOrder);
         }
         verify(&config, &orders, &prices, &groups, &fills)?;
@@ -306,7 +322,7 @@ impl Fairing {
         Ok(out)
     }
 
-    /// The market's tokens and timing.
+    /// The market's tokens, highest rate and timing.
     pub fn config(env: Env) -> Config {
         storage::config(&env)
     }

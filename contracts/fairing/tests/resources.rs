@@ -42,7 +42,12 @@ fn a_full_batch_fits() {
                 .address()
         })
         .collect();
-    let args = (Vec::from_slice(&env, &assets), 10_u32, 20_u32);
+    let args = (
+        Vec::from_slice(&env, &assets),
+        100 * RATE_SCALE,
+        10_u32,
+        20_u32,
+    );
     let fairing = FairingClient::new(&env, &env.register(wasm.as_slice(), args));
 
     for i in 0..MAX_ORDERS {

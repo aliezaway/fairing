@@ -11,6 +11,16 @@ use fairing_core::{Order, MAX_PRICE, RATE_SCALE, TOLERANCE_BPS};
 /// The highest price is placed near the limit, to use all available precision.
 const TOP: f64 = 0.95 * MAX_PRICE as f64;
 
+/// What an imbalance is compared with to decide whether it matters.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Measure {
+    /// The value of all orders. Converges best on ordinary batches.
+    Batch,
+    /// What could change hands in the same asset. An order for a huge nominal
+    /// value then cannot hide that the other assets are still out of balance.
+    Asset,
+}
+
 struct Edge {
     sell: usize,
     buy: usize,
@@ -21,7 +31,13 @@ struct Edge {
 
 /// Log prices at which supply and demand of every asset roughly agree. Each
 /// group is solved on its own.
-pub fn equilibrium(assets: usize, orders: &[Order], groups: &[u32], share: f64) -> Vec<f64> {
+pub fn equilibrium(
+    assets: usize,
+    orders: &[Order],
+    groups: &[u32],
+    share: f64,
+    measure: Measure,
+) -> Vec<f64> {
     let mut log_prices = vec![0.0; assets];
     for id in 0..assets as u32 {
         let members: Vec<usize> = (0..assets).filter(|&a| groups[a] == id).collect();
@@ -41,7 +57,7 @@ pub fn equilibrium(assets: usize, orders: &[Order], groups: &[u32], share: f64) 
                 })
             })
             .collect();
-        let local = clear(members.len(), edges, share);
+        let local = clear(members.len(), edges, share, measure);
         for (&asset, price) in members.iter().zip(local) {
             log_prices[asset] = price;
         }
@@ -98,7 +114,7 @@ pub fn groups(assets: usize, orders: &[Order]) -> Vec<u32> {
 
 /// Newton's method with a shrinking band. The band has corners at which a
 /// Newton step may stop helping, so stalled steps alternate with [`sweep`].
-fn clear(n: usize, mut edges: Vec<Edge>, share: f64) -> Vec<f64> {
+fn clear(n: usize, mut edges: Vec<Edge>, share: f64, measure: Measure) -> Vec<f64> {
     let mut x = starting_point(n, &edges);
     let total: f64 = edges.iter().map(|e| e.weight * x[e.sell].exp()).sum();
     edges.iter_mut().for_each(|e| e.weight /= total);
@@ -107,10 +123,10 @@ fn clear(n: usize, mut edges: Vec<Edge>, share: f64) -> Vec<f64> {
     let mut band = 0.2_f64;
     loop {
         for _ in 0..STALLS {
-            if newton(n, &edges, &mut x, band) {
+            if newton(n, &edges, &mut x, band, measure) {
                 break;
             }
-            sweep(n, &edges, &mut x, band);
+            sweep(n, &edges, &mut x, band, measure);
         }
         if band <= target {
             return x;
@@ -124,9 +140,9 @@ const STALLS: u32 = 30;
 const CONVERGED: f64 = 1e-10;
 
 /// Improves `x` until it converges (true) or stops making progress (false).
-fn newton(n: usize, edges: &[Edge], x: &mut Vec<f64>, band: f64) -> bool {
+fn newton(n: usize, edges: &[Edge], x: &mut Vec<f64>, band: f64, measure: Measure) -> bool {
     for _ in 0..40 {
-        let (excess, jacobian) = demand(n, edges, x, band);
+        let (excess, jacobian) = demand(n, edges, x, band, measure);
         let error = norm(&excess);
         if error < f64::EPSILON {
             return true;
@@ -139,7 +155,7 @@ fn newton(n: usize, edges: &[Edge], x: &mut Vec<f64>, band: f64) -> bool {
         let mut length = (3.0 * band / (norm(&step) + 1e-300)).min(1.0);
         loop {
             let next: Vec<f64> = x.iter().zip(&step).map(|(x, s)| x + length * s).collect();
-            if norm(&demand(n, edges, &next, band).0) < error * (1.0 - 1e-3 * length) {
+            if norm(&demand(n, edges, &next, band, measure).0) < error * (1.0 - 1e-3 * length) {
                 *x = next;
                 break;
             }
@@ -155,20 +171,28 @@ fn newton(n: usize, edges: &[Edge], x: &mut Vec<f64>, band: f64) -> bool {
 /// Balances one asset after the other. Raising the price of an asset never
 /// raises its excess demand, so each balance is a bisection, and because
 /// assets are substitutes for each other the sweeps approach equilibrium.
-fn sweep(n: usize, edges: &[Edge], x: &mut [f64], band: f64) {
+fn sweep(n: usize, edges: &[Edge], x: &mut [f64], band: f64, measure: Measure) {
     for asset in 0..n {
         let excess_at = |price: f64, x: &mut [f64]| {
             x[asset] = price;
             excess_of(asset, edges, x, band)
         };
         let old = x[asset];
-        let (mut low, mut high) = (old - 4.0 * band, old + 4.0 * band);
+        // Next to absurd limits, the balance can be far from where Newton stopped.
+        let furthest = if measure == Measure::Asset { 60.0 } else { 0.0 };
+        let mut reach = 4.0 * band;
+        while reach < furthest
+            && (excess_at(old - reach, x) < 0.0 || excess_at(old + reach, x) > 0.0)
+        {
+            reach *= 2.0;
+        }
+        let (mut low, mut high) = (old - reach, old + reach);
         if excess_at(low, x) < 0.0 || excess_at(high, x) > 0.0 {
             // Balanced nowhere near: leave this asset to the next Newton step.
             x[asset] = old;
             continue;
         }
-        while high - low > 1e-13 {
+        while high - low > 1e-13 * (1.0 + high.abs()) {
             let middle = (low + high) / 2.0;
             if excess_at(middle, x) > 0.0 {
                 low = middle;
@@ -205,12 +229,22 @@ fn excess_of(asset: usize, edges: &[Edge], x: &[f64], band: f64) -> f64 {
         .sum()
 }
 
-/// Excess demand per asset (as a share of the batch) and its derivative.
-fn demand(n: usize, edges: &[Edge], x: &[f64], band: f64) -> (Vec<f64>, Vec<Vec<f64>>) {
+/// Excess demand per asset, as a share of what `measure` says, and its derivative.
+fn demand(
+    n: usize,
+    edges: &[Edge],
+    x: &[f64],
+    band: f64,
+    measure: Measure,
+) -> (Vec<f64>, Vec<Vec<f64>>) {
     let mut excess = vec![0.0; n];
     let mut jacobian = vec![vec![0.0; n]; n];
+    let (mut sold, mut bought) = (vec![0.0; n], vec![0.0; n]);
     for e in edges {
         let (value, slope) = trade(e, x, band);
+        let size = e.weight * x[e.sell].exp();
+        sold[e.sell] += size;
+        bought[e.buy] += size;
         excess[e.buy] += value;
         excess[e.sell] -= value;
         jacobian[e.buy][e.sell] += value + slope;
@@ -218,8 +252,15 @@ fn demand(n: usize, edges: &[Edge], x: &[f64], band: f64) -> (Vec<f64>, Vec<Vec<
         jacobian[e.sell][e.sell] -= value + slope;
         jacobian[e.sell][e.buy] += slope;
     }
-    // Only price ratios matter, so the derivative is singular without this.
-    (0..n).for_each(|i| jacobian[i][i] -= 1e-7);
+    for i in 0..n {
+        if measure == Measure::Asset {
+            let scale: f64 = f64::min(sold[i], bought[i]);
+            excess[i] /= scale;
+            jacobian[i].iter_mut().for_each(|j| *j /= scale);
+        }
+        // Only price ratios matter, so the derivative is singular without this.
+        jacobian[i][i] -= 1e-7;
+    }
     (excess, jacobian)
 }
 

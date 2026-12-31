@@ -14,6 +14,7 @@ mod fills;
 mod prices;
 
 use fairing_core::{check, Order, MAX_ASSETS};
+use prices::Measure;
 
 /// Prices, groups and fills that satisfy all four rules.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,10 +39,13 @@ pub fn solve(assets: usize, orders: &[Order]) -> Option<Solution> {
         return None;
     }
     let groups = prices::groups(assets, orders);
-    // The share of the tolerance used for smoothing. A smaller share gives
-    // sharper prices, a larger one is easier to converge.
-    [0.9, 0.5, 0.2].into_iter().find_map(|share| {
-        let log_prices = prices::equilibrium(assets, orders, &groups, share);
+    // `share` is the part of the tolerance used for smoothing. A smaller share
+    // gives sharper prices, a larger one is easier to converge.
+    let tries = [Measure::Batch, Measure::Asset]
+        .into_iter()
+        .flat_map(|measure| [0.9, 0.5, 0.2].map(|share| (measure, share)));
+    tries.into_iter().find_map(|(measure, share)| {
+        let log_prices = prices::equilibrium(assets, orders, &groups, share, measure);
         (0..ATTEMPTS).find_map(|attempt| {
             let prices = prices::round(&log_prices, &groups, attempt)?;
             let fills = fills::fill(orders, &prices, &groups)?;

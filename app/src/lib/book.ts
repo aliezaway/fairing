@@ -16,6 +16,9 @@ export const CURRENCIES: Currency[] = [
   { code: 'MXN', usd: 0.052 },
 ];
 
+/** The highest rate the example market accepts. The highest fair one is about 20, euros to pesos. */
+export const HIGHEST_RATE = 100;
+
 /** Stands in for a firm's number in the order of a visitor with a wallet. */
 export const VISITOR = -1;
 

@@ -201,8 +201,8 @@ fn no_prices_excuse_doing_nothing() {
         }
         let nothing = vec![0; book.len()];
         for attempt in 0..200 {
-            // From nearly equal prices to prices fifteen digits apart.
-            let spread = rng.unit() * 15.0;
+            // From nearly equal prices to prices seventeen digits apart.
+            let spread = rng.unit() * 17.0;
             let prices: Vec<i128> = (0..n)
                 .map(|_| 10_f64.powf(rng.unit() * spread) as i128)
                 .collect();
@@ -214,6 +214,46 @@ fn no_prices_excuse_doing_nothing() {
         }
     }
     assert!(tried > 100_000, "only {tried} attempts");
+}
+
+/// Someone trades with themselves at absurd rates, in currencies that nobody
+/// else touches in this batch. Every link of the chain drives prices further
+/// apart, by as much as the market's highest rate allows. Returns how many of
+/// 100 batches the solver then fails on.
+fn blocked_by_a_chain(ordinary: usize, chain: usize, highest: i128) -> u32 {
+    let mut rng = Rng(9);
+    let mut blocked = 0;
+    for _ in 0..100 {
+        let mut book = market(&mut rng, ordinary, 36, 1e7);
+        let mut last = 0;
+        for asset in ordinary..ordinary + chain {
+            let absurd = |sell: usize, buy: usize, min_rate: i128| Order {
+                sell: sell as u32,
+                buy: buy as u32,
+                amount: 10_000_000,
+                min_rate,
+            };
+            book.push(absurd(last, asset, 1));
+            book.push(absurd(asset, last, highest * RATE_SCALE));
+            last = asset;
+        }
+        blocked += u32::from(solve(ordinary + chain, &book).is_none());
+    }
+    println!("{ordinary} currencies, chain of {chain}, up to {highest}: {blocked} of 100 blocked");
+    blocked
+}
+
+#[test]
+fn a_sensible_highest_rate_defuses_absurd_limits() {
+    for (ordinary, chain) in [(3, 1), (3, 2), (3, 3), (3, 5), (2, 6)] {
+        assert_eq!(blocked_by_a_chain(ordinary, chain, 100), 0);
+    }
+}
+
+/// Why a market should not allow more than it needs. See docs/design.md.
+#[test]
+fn a_very_high_highest_rate_does_not() {
+    assert!(blocked_by_a_chain(3, 5, 1_000_000) > 50);
 }
 
 /// Buyers who take any rate for something nobody sells. Before assets were

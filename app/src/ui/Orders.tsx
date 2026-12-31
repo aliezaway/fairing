@@ -1,4 +1,11 @@
-import { CURRENCIES, type DemoOrder, VISITOR, demoOrders, toRate } from '../lib/book.ts';
+import {
+  CURRENCIES,
+  type DemoOrder,
+  HIGHEST_RATE,
+  VISITOR,
+  demoOrders,
+  toRate,
+} from '../lib/book.ts';
 import { letter } from '../lib/sandbox.ts';
 import { RATE_SCALE, type Solution, UNIT } from '../lib/solver.ts';
 import { NumberField } from './NumberField.tsx';
@@ -95,7 +102,7 @@ export function Orders({ orders, solution, onChange }: Props) {
                       label={`Lowest rate, ${name}`}
                       value={Number(order.minRate) / Number(RATE_SCALE)}
                       digits={5}
-                      onCommit={(v) => change(i, { minRate: toRate(clamp(v, 1e-9, 1e5)) })}
+                      onCommit={(v) => change(i, { minRate: toRate(clamp(v, 1e-9, HIGHEST_RATE)) })}
                     />
                   </td>
                   <td className="number">{matched ? rate?.toPrecision(5) : 'no seller'}</td>

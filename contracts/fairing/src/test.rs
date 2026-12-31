@@ -9,6 +9,7 @@ use std::vec::Vec as StdVec;
 const BATCH: u32 = 10;
 const SETTLE: u32 = 20;
 const UNIT: i128 = 10_000_000;
+const HIGHEST: i128 = 100 * RATE_SCALE;
 
 struct Market<'a> {
     env: Env,
@@ -28,7 +29,7 @@ impl Market<'_> {
             })
             .collect();
         let list = Vec::from_slice(&env, &assets);
-        let id = env.register(Fairing, (list, BATCH, SETTLE));
+        let id = env.register(Fairing, (list, HIGHEST, BATCH, SETTLE));
         Market {
             fairing: FairingClient::new(&env, &id),
             env,
@@ -291,7 +292,36 @@ fn malformed_orders_are_refused() {
 fn a_market_needs_distinct_assets() {
     let env = Env::default();
     let asset = Address::generate(&env);
-    env.register(Fairing, (vec![&env, asset.clone(), asset], BATCH, SETTLE));
+    let twice = vec![&env, asset.clone(), asset];
+    env.register(Fairing, (twice, HIGHEST, BATCH, SETTLE));
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #10)")]
+fn a_market_cannot_accept_any_rate_whatever() {
+    let env = Env::default();
+    let assets = vec![&env, Address::generate(&env), Address::generate(&env)];
+    env.register(Fairing, (assets, fairing_core::MAX_RATE + 1, BATCH, SETTLE));
+}
+
+#[test]
+fn a_market_sets_the_highest_rate() {
+    let m = Market::new(2);
+    m.place(0, 1, UNIT, HIGHEST);
+    let owner = Address::generate(&m.env);
+    let placed = m.fairing.try_place(&owner, &0, &1, &UNIT, &(HIGHEST + 1));
+    assert_eq!(placed, Err(Ok(Error::BadOrder)));
+    // `check` judges only orders that could have been placed.
+    let mut orders = m.fairing.batch(&0).unwrap().orders;
+    let ask = |orders: &Vec<Order>| {
+        let (prices, groups) = (m.list(&[1, 1]), vec![&m.env, 0, 0]);
+        m.fairing.try_check(orders, &prices, &groups, &m.list(&[0]))
+    };
+    assert!(ask(&orders).is_ok());
+    let mut order = orders.get_unchecked(0);
+    order.min_rate += 1;
+    orders.set(0, order);
+    assert_eq!(ask(&orders), Err(Ok(Error::BadOrder)));
 }
 
 #[test]

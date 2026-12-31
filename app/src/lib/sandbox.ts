@@ -5,7 +5,7 @@
  */
 import { Address, Asset, Keypair, Operation, hash, type xdr } from '@stellar/stellar-sdk';
 import { Spec } from '@stellar/stellar-sdk/contract';
-import { CURRENCIES, type DemoOrder, VISITOR } from './book.ts';
+import { CURRENCIES, type DemoOrder, HIGHEST_RATE, VISITOR, toRate } from './book.ts';
 import { Fairing, type Order } from './fairing.ts';
 import { type Network, type Signer, type Wallet, patiently, sleep } from './network.ts';
 import { UNIT } from './solver.ts';
@@ -70,6 +70,7 @@ export async function createSandbox(
       wasmHash,
       constructorArgs: spec.funcArgsToScVals('__constructor', {
         assets: assets.map((a) => a.contractId(network.config.passphrase)),
+        max_rate: toRate(HIGHEST_RATE),
         batch_ledgers: openLedgers(firms.length, orders.length),
         settle_ledgers: SETTLE_LEDGERS,
       }),
