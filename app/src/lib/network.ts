@@ -49,6 +49,12 @@ export type Signer = Keypair | Wallet;
 const LIFETIME = 40;
 const LIFETIME_WITH_WALLET = 300;
 const ATTEMPTS = 3;
+/** Answers to a broadcast that leave the fate of a transaction open. */
+const UNDECIDED = [
+  'txBadSeq', // already included, or a node that is behind
+  'txTooLate',
+  'txInsufficientFee', // the ledger is crowded and others offer more; there may be room soon
+];
 
 export interface SubmitOptions {
   /** Further signatures the transaction needs. */
@@ -81,7 +87,7 @@ export class Network {
 
   /** Runs a call without sending it and returns its result. */
   async simulate(operation: xdr.Operation, source: string) {
-    const tx = this.build(new Account(source, '0'), [operation]);
+    const tx = this.build(new Account(source, '0'), [operation], 1);
     const result = await this.dryRun(tx);
     if (rpc.Api.isSimulationError(result)) throw toError(result.error);
     return result;
@@ -109,7 +115,7 @@ export class Network {
     for (let attempt = 1; ; attempt++) {
       const account = await this.account(source.publicKey());
       const lifetime = source instanceof Keypair ? LIFETIME : LIFETIME_WITH_WALLET;
-      let tx = this.build(account, operations, lifetime);
+      let tx = this.build(account, operations, attempt, lifetime);
       if (operations[0]!.body.type === 'invokeHostFunction') {
         const simulation = await this.dryRun(tx);
         if (rpc.Api.isSimulationError(simulation)) throw toError(simulation.error);
@@ -138,7 +144,9 @@ export class Network {
       const simulation = await this.simulate(valid, source.publicKey());
       addHeadroom(simulation);
       const account = await this.account(source.publicKey());
-      const tx = rpc.assembleTransaction(this.build(account, [operation]), simulation).build();
+      const tx = rpc
+        .assembleTransaction(this.build(account, [operation], attempt), simulation)
+        .build();
       tx.sign(source);
       const outcome = await this.send(tx);
       if (outcome.status !== 'expired' || attempt === ATTEMPTS) return outcome;
@@ -213,9 +221,15 @@ export class Network {
     return data?.type === 'account' ? BigInt(data.value.seqNum.toString()) : null;
   }
 
-  private build(account: Account, operations: xdr.Operation[], lifetime = LIFETIME): Transaction {
+  /** Each further attempt offers a higher fee, in case the network is crowded. */
+  private build(
+    account: Account,
+    operations: xdr.Operation[],
+    attempt: number,
+    lifetime = LIFETIME,
+  ): Transaction {
     const builder = new TransactionBuilder(account, {
-      fee: String(Number(BASE_FEE) * 100),
+      fee: String(Number(BASE_FEE) * 100 * 5 ** (attempt - 1)),
       networkPassphrase: this.config.passphrase,
     });
     operations.forEach((operation) => builder.addOperation(operation));
@@ -255,8 +269,8 @@ export class Network {
   private async broadcast(tx: Transaction): Promise<void> {
     const { status, errorResult } = await patiently(() => this.server.sendTransaction(tx));
     const reason = errorResult?.result.type;
-    // Already included, a node that is behind, or too late: `send` finds out.
-    if (status !== 'ERROR' || reason === 'txBadSeq' || reason === 'txTooLate') return;
+    // `send` finds out what happened.
+    if (status !== 'ERROR' || (reason && UNDECIDED.includes(reason))) return;
     throw new Error(`the network refused the transaction: ${reason}`);
   }
 }

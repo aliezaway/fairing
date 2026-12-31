@@ -25,8 +25,6 @@ export interface Solution {
 export const RATE_SCALE = 10n ** 12n;
 /** Stellar assets have seven decimals. */
 export const UNIT = 10_000_000;
-/** What an account can hold of one asset. */
-const MOST_UNITS = 2n ** 63n - 1n;
 
 interface Exports {
   memory: WebAssembly.Memory;
@@ -90,7 +88,6 @@ export function mustFill(order: Terms, { prices, groups }: Solution): boolean {
   const bought = payout(order, order.amount, prices);
   return (
     groups[order.sell] === groups[order.buy] &&
-    bought <= MOST_UNITS &&
     bought * RATE_SCALE * 9_990n > order.amount * order.minRate * 10_000n
   );
 }

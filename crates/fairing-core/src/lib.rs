@@ -99,11 +99,13 @@ impl Order {
     }
 
     /// Rule 3: a complete fill at these prices beats the limit by more than the
-    /// tolerance. Nobody can insist on a payout that no account could hold.
+    /// tolerance. This has no exception for payouts too large to be made: with
+    /// one, absurd prices would excuse skipping anybody. The product saturates
+    /// far above anything the right side can reach.
     pub fn must_fill(&self, sell_price: i128, buy_price: i128) -> bool {
         let bought = payout(self.amount, sell_price, buy_price);
-        bought <= MAX_AMOUNT
-            && bought * (RATE_SCALE / BPS) * (BPS - TOLERANCE_BPS) > self.amount * self.min_rate
+        let after_tolerance = (RATE_SCALE / BPS) * (BPS - TOLERANCE_BPS);
+        bought.saturating_mul(after_tolerance) > self.amount * self.min_rate
     }
 }
 
@@ -345,11 +347,29 @@ mod tests {
             order(1, 0, MAX_AMOUNT, 1),
             order(1, 0, MAX_AMOUNT, 1),
         ];
-        assert!(!orders[0].must_fill(2, 1));
         assert_eq!(
             check(&orders, &[2, 1, 1], &ONE, &[half, MAX_AMOUNT, MAX_AMOUNT]),
             Err(Violation::BadFill)
         );
+    }
+
+    /// Prices far apart make some payouts too large for any account. That must
+    /// not become an excuse to settle a batch without trades.
+    #[test]
+    fn absurd_prices_do_not_excuse_doing_nothing() {
+        let ring = ring().map(|o| Order {
+            amount: 10_000_000_000,
+            ..o
+        });
+        let powers = || (0..16).map(|e| 10_i128.pow(e));
+        for a in powers() {
+            for b in powers() {
+                for c in powers() {
+                    let accepted = check(&ring, &[a, b, c], &ONE, &[0; 3]);
+                    assert_eq!(accepted, Err(Violation::OrderSkipped), "{a} {b} {c}");
+                }
+            }
+        }
     }
 
     /// Payouts round down, and what is left over can be enough for an order
@@ -428,6 +448,27 @@ mod tests {
                     }
                 }
             }
+        }
+
+        /// Three orders in a circle that all gain can never be sent home
+        /// without a trade, whatever the prices, groups, sizes and limits.
+        #[test]
+        fn a_circle_that_gains_always_trades(
+            sizes in prop::array::uniform3(5.0..15.0_f64),
+            rates in prop::array::uniform2(-3.0..3.0_f64),
+            surplus in 0.005..0.5_f64,
+            log_prices in prop::array::uniform3(0.0..15.0_f64),
+            groups in prop::array::uniform3(0u32..3),
+        ) {
+            let limits = [rates[0], rates[1], -rates[0] - rates[1] + (1.0 - surplus).log10()];
+            let orders = [0, 1, 2].map(|i| {
+                // Large enough that one smallest unit is nothing next to the surplus.
+                let amount = 10_f64.powf(sizes[i] - limits[i].min(0.0)) as i128;
+                let limit = (10_f64.powf(limits[i]) * RATE_SCALE as f64) as i128;
+                order(i as u32, (i as u32 + 1) % 3, amount.min(MAX_AMOUNT), limit)
+            });
+            let prices = log_prices.map(|p| (10_f64.powf(p) as i128).clamp(1, MAX_PRICE));
+            prop_assert!(check(&orders, &prices, &groups, &[0; 3]).is_err());
         }
 
         /// Nobody can skim: whatever is accepted leaves less value behind than

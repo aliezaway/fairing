@@ -1,6 +1,6 @@
 //! Random markets. The checker from `fairing-core` is the judge.
 
-use fairing_core::{check, Order, Violation, MAX_ASSETS, RATE_SCALE};
+use fairing_core::{check, payout, Order, Violation, MAX_AMOUNT, MAX_ASSETS, RATE_SCALE};
 use fairing_solver::{solve, Solution};
 
 /// Small deterministic generator, so failures can be replayed from the seed.
@@ -168,6 +168,54 @@ fn tiny_amounts_where_rounding_hurts_most() {
     expect(run(4, 10_000, 2..=4, 2..=20, 1.0), 0.99);
 }
 
+/// Whether some circle of orders gains clearly more than the tolerance.
+fn a_circle_gains(assets: usize, book: &[Order]) -> bool {
+    let mut cost = vec![vec![f64::INFINITY; assets]; assets];
+    for o in book {
+        let limit = (o.min_rate as f64 / RATE_SCALE as f64).ln() + 0.002;
+        let best = &mut cost[o.sell as usize][o.buy as usize];
+        *best = best.min(limit);
+    }
+    for via in 0..assets {
+        for a in 0..assets {
+            for b in 0..assets {
+                cost[a][b] = cost[a][b].min(cost[a][via] + cost[via][b]);
+            }
+        }
+    }
+    (0..assets).any(|a| cost[a][a] < 0.0)
+}
+
+/// Someone who wants to block a batch proposes that nobody trades and is free
+/// to choose any prices and groups as the excuse.
+#[test]
+fn no_prices_excuse_doing_nothing() {
+    let mut rng = Rng(7);
+    let mut tried = 0;
+    for round in 0..3_000 {
+        let n = 2 + rng.below(5);
+        let count = 6 + rng.below(40);
+        let book = market(&mut rng, n, count, 1e7);
+        if !a_circle_gains(n, &book) {
+            continue;
+        }
+        let nothing = vec![0; book.len()];
+        for attempt in 0..200 {
+            // From nearly equal prices to prices fifteen digits apart.
+            let spread = rng.unit() * 15.0;
+            let prices: Vec<i128> = (0..n)
+                .map(|_| 10_f64.powf(rng.unit() * spread) as i128)
+                .collect();
+            let sorts = 1 + attempt % 3;
+            let groups: Vec<u32> = (0..n).map(|_| rng.below(sorts) as u32).collect();
+            let accepted = check(&book, &prices, &groups, &nothing);
+            assert!(accepted.is_err(), "round {round}: {prices:?} {groups:?}");
+            tried += 1;
+        }
+    }
+    assert!(tried > 100_000, "only {tried} attempts");
+}
+
 /// Buyers who take any rate for something nobody sells. Before assets were
 /// sorted into groups, one of them could make a batch unsolvable.
 #[test]
@@ -215,7 +263,8 @@ fn a_payout_that_no_account_could_hold_is_not_proposed() {
         order(1, 0, amount, 49),
     ];
     if let Some(s) = solve(2, &book) {
-        assert_eq!(s.fills[0], 0);
+        let received = payout(s.fills[0], s.prices[0], s.prices[1]);
+        assert!(received <= MAX_AMOUNT);
     }
 }
 

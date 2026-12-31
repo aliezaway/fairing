@@ -33,8 +33,14 @@ pub fn fill(orders: &[Order], prices: &[i128], groups: &[u32]) -> Option<Vec<i12
     for (i, o) in orders.iter().enumerate() {
         let (sell_price, buy_price) = price(o);
         let ruled_out = groups[o.sell as usize] != groups[o.buy as usize];
-        let fits = payout(o.amount, sell_price, buy_price) <= MAX_AMOUNT;
-        if o.amount == 0 || ruled_out || !fits || !o.may_fill(sell_price, buy_price) {
+        if o.amount == 0 || ruled_out || !o.may_fill(sell_price, buy_price) {
+            continue;
+        }
+        if payout(o.amount, sell_price, buy_price) > MAX_AMOUNT {
+            // No account could hold this. The order can be skipped only at its limit.
+            if o.must_fill(sell_price, buy_price) {
+                return None;
+            }
             continue;
         }
         let value = o.amount * sell_price;

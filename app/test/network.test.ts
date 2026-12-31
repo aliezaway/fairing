@@ -92,6 +92,15 @@ describe('sending', () => {
     await expect(net.submit(owner, bump)).resolves.toMatchObject({ status: 'success' });
   });
 
+  it('tries again with a higher fee when the network is crowded', async () => {
+    const refused = { status: 'ERROR', errorResult: { result: { type: 'txInsufficientFee' } } };
+    const { net, sent } = network(refused, { sequence: 100n });
+    const expired = { status: rpc.Api.GetTransactionStatus.NOT_FOUND, latestLedgerCloseTime: 1e12 };
+    vi.mocked(net.server.getTransaction).mockResolvedValueOnce(expired as never);
+    await expect(net.submit(owner, bump)).resolves.toMatchObject({ status: 'success' });
+    expect(sent.map((tx) => Number(tx.fee))).toEqual([10_000, 50_000]);
+  });
+
   it('gives transactions of one account different numbers', async () => {
     const { net, sent } = network({ status: 'PENDING' }, { sequence: 100n });
     await Promise.all([net.submit(owner, bump), net.submit(owner, bump)]);

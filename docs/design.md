@@ -11,12 +11,11 @@ make the result invalid. Cancelled orders are ignored. For all others the contra
 
 1. `0 <= fill <= amount`, and the payout is at most 2^63 - 1, the most an account can hold
 2. `fill = 0`, or `p[sell] / p[buy] >= min_rate`
-3. `fill = amount`, or 99.9% of the payout for the whole amount is no more than `min_rate` asks for, or
-   that payout would be more than an account can hold
+3. `fill = amount`, or 99.9% of the payout for the whole amount is no more than `min_rate` asks for
 4. for every asset, the sum of fills selling it is at least the sum of payouts buying it
 
-Everything is computed with integers, and the permitted ranges are small enough that nothing
-overflows. The only implementation is [`fairing-core`](../crates/fairing-core/src/lib.rs).
+Everything is computed with integers, and nothing can overflow: the permitted ranges are small enough,
+and the one product that could be larger stops at the largest number. The only implementation is [`fairing-core`](../crates/fairing-core/src/lib.rs).
 
 **One price for everyone.** There is a single price per asset, so two orders for the same pair trade
 at the same price, whoever came first. What they receive is rounded down to whole units.
@@ -35,7 +34,14 @@ one token remained.
 
 **Doing nothing is not a way out.** If any order within a group clearly beats its limit, as rule 3
 defines it, at the proposed prices, a result without trades breaks rule 3. It passes only at prices
-where no such order clearly wants to trade.
+where no such order clearly wants to trade. If a circle of orders gains by more than the tolerance,
+such prices do not exist: whatever makes one of them unattractive makes another one better.
+
+Rule 3 has no exception for payouts too large for any account. An earlier version had one, and it was a
+hole: with prices a factor of 1,000 apart, every order looked either unattractive or too large, and the
+contract accepted a result in which nobody traded. Nobody would have lost tokens, but anyone could have
+blocked a batch. The tests `absurd_prices_do_not_excuse_doing_nothing`, `a_circle_that_gains_always_trades`
+and `no_prices_excuse_doing_nothing` now attack this directly.
 
 **Why groups.** Suppose someone wants a currency at any price, and nobody in the batch sells it. That
 order beats its limit at every normal price, so without groups rule 3 would force the prices to
@@ -81,9 +87,9 @@ prints the numbers while the public node still has them.
 
 | Call               | Computation | Memory | Bytes written | Events | Fee in XLM |
 | ------------------ | ----------- | ------ | ------------- | ------ | ---------- |
-| `place`, order 1   | 0.2%        | 3.1%   | 0.9%          | 3.5%   | 0.097      |
+| `place`, order 1   | 0.2%        | 3.1%   | 0.9%          | 3.5%   | 0.099      |
 | `place`, order 100 | 0.7%        | 3.9%   | 14.3%         | 3.5%   | 0.021      |
-| `settle`           | 1.2%        | 3.3%   | 1.8%          | 1.8%   | 0.236      |
+| `settle`           | 1.2%        | 3.3%   | 1.8%          | 1.8%   | 0.238      |
 | `claim`, 20 orders | 1.4%        | 4.7%   | 2.7%          | 57.2%  | 0.020      |
 
 The fees of the first order and of `settle` are mostly rent for new ledger entries.

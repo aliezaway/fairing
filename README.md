@@ -42,10 +42,10 @@ with links to the transactions. `npm run dev` starts the website locally.
 
 |                                            | 12 firms, 24 orders                                                                                                          | 50 firms, 100 orders                                                                                                         |
 | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Contract                                   | [`CDOKDE…425WSM`](https://stellar.expert/explorer/testnet/contract/CDOKDEAF4GHU6CBXD2JPHL3HJO6FMXYDZLBNADD2EBN7PV7MJY425WSM) | [`CBFSIL…DZL3Q3`](https://stellar.expert/explorer/testnet/contract/CBFSILA74ESNAEJALHCE3ET6WMLJZDQVY2WS63GUX6MIELPWG7DZL3Q3) |
-| A dishonest result, rejected on the ledger | [OrderSkipped](https://stellar.expert/explorer/testnet/tx/317e5837ca469e9180fc6dead5af18d2b5b052c814ad5f45f893b90c1682f1c0)  | [OrderSkipped](https://stellar.expert/explorer/testnet/tx/a5e8fe62c3f3e56fdcffde3c1cfa6ab29985c0f05cd18d41995fac0d1778bc4c)  |
-| The honest result, accepted                | [settlement](https://stellar.expert/explorer/testnet/tx/1b5b2609b0335f680ccae3897679dcb6ad56469564346d7fdf0c7ed4dfd34fb4)    | [settlement](https://stellar.expert/explorer/testnet/tx/0fefff7596d832994f11771b598b8c265c08ae77442e2bbbd3a18de65875da88)    |
-| Customers paid                             | [first payout](https://stellar.expert/explorer/testnet/tx/16a4b7101710eb4613b98684fd02e5ba80a35e16b6dd4e77e6693a29a4f663ba)  | [first payout](https://stellar.expert/explorer/testnet/tx/49c75c90b806e1e617e1800bc1240491d3e39ed6b2e68b8bda4d3f7cdf4ddf91)  |
+| Contract                                   | [`CABTB4…MVTY6J`](https://stellar.expert/explorer/testnet/contract/CABTB4UKRJKOOQ2YFSRI2HJEXKBQL4JYSXZMT6EPC57PF6D5G3MVTY6J) | [`CAAIG5…IOIVQZ`](https://stellar.expert/explorer/testnet/contract/CAAIG5UFGSMCEPQGCOTAEKOF2DJTUBSXUSEYAKXOLN34ILWKT5IOIVQZ) |
+| A dishonest result, rejected on the ledger | [OrderSkipped](https://stellar.expert/explorer/testnet/tx/9cb1f57eeb36643d4f55170cdd69560c063e773b4f156f1017f579fcd84ea4f5)  | [OrderSkipped](https://stellar.expert/explorer/testnet/tx/08ccb7a3659fc923274ecf5d65e548518bed6f1a7829ecad00506eeda4e7d714)  |
+| The honest result, accepted                | [settlement](https://stellar.expert/explorer/testnet/tx/0f88182110f261e94f9d7b1f675d0745e01500aeb861ab6c9df0eba69ef72939)    | [settlement](https://stellar.expert/explorer/testnet/tx/6680f9e2e4bd5152bd192a6fe6603cd437dbc412a1cc273e188191a51a0126e2)    |
+| Customers paid                             | [first payout](https://stellar.expert/explorer/testnet/tx/0983a4985ed080737a3587b47d0c0e66f57703242ddfdb041875bb7f2ffe3ff6)  | [first payout](https://stellar.expert/explorer/testnet/tx/a12c740af7a59d8f756bc8a906babbc6df10d6cc2b88d3c2875707e46c0a268a)  |
 
 Settling all 100 orders took one transaction, 1.2% of the computation it may use, and a fee of 0.24 XLM.
 Every transaction of both runs is in [`deployments/`](deployments), and `npm run costs` reads the figures
@@ -55,7 +55,7 @@ Both contracts run exactly the code in this repository. Check it with the
 [Stellar CLI](https://developers.stellar.org/docs/tools/cli):
 
 ```bash
-stellar contract fetch --network testnet --id CDOKDEAF4GHU6CBXD2JPHL3HJO6FMXYDZLBNADD2EBN7PV7MJY425WSM --out-file deployed.wasm
+stellar contract fetch --network testnet --id CABTB4UKRJKOOQ2YFSRI2HJEXKBQL4JYSXZMT6EPC57PF6D5G3MVTY6J --out-file deployed.wasm
 cmp deployed.wasm app/public/fairing.wasm && echo identical
 ```
 
