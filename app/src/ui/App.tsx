@@ -58,10 +58,10 @@ export function App() {
         <p className="brand">Fairing</p>
         <h1>Everyone trades at the same price. The contract makes sure.</h1>
         <p className="lead">
-          Fairing collects currency orders into a batch and clears them together, so three firms can
-          trade in a circle even when no two of them match. Anyone may work out the prices. The
-          contract on Stellar checks them and refuses any result that skips an order, trades it
-          below its limit or cannot pay everyone.
+          Fairing clears a whole batch of currency orders at once, so three firms can trade in a
+          circle even when no two of them match. Anyone may work out the prices, because the
+          contract on Stellar checks every order. If a single customer is skipped, pushed below
+          their limit or left unpaid, the whole result is thrown out.
         </p>
       </header>
 
