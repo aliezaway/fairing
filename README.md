@@ -42,10 +42,10 @@ with links to the transactions. `npm run dev` starts the website locally.
 
 |                                            | 12 firms, 24 orders                                                                                                          | 50 firms, 100 orders                                                                                                         |
 | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Contract                                   | [`CBYQCW…H5AU6K`](https://stellar.expert/explorer/testnet/contract/CBYQCWFJUAM5ADNR4KDB273RDRY7IH3ZNAVSA7OXRGWDJKUVW5H5AU6K) | [`CAMNRR…HSLWHN`](https://stellar.expert/explorer/testnet/contract/CAMNRRGIF3Q7XRYPH3KJNJRXC4L54RTVILUJYK4P5OEFA6RZAGHSLWHN) |
-| A dishonest result, rejected on the ledger | [OrderSkipped](https://stellar.expert/explorer/testnet/tx/a05c2bcb493603f8a5c11b9745d6d64f67e4acdc4ccc62a298d13d664fe5a7f8)  | [OrderSkipped](https://stellar.expert/explorer/testnet/tx/04a351eac962dc93896db40152b667f183db3005d98397566702d2e80255bbd6)  |
-| The honest result, accepted                | [settlement](https://stellar.expert/explorer/testnet/tx/a13a5816b930ec81c2c57b4a6499f2178bfbd64e3f64344a522f5118e7670184)    | [settlement](https://stellar.expert/explorer/testnet/tx/a7ad545506506d62f82089ed5835c7fad400ef58e6ca69a5d227b50c9b121265)    |
-| Customers paid                             | [first payout](https://stellar.expert/explorer/testnet/tx/3af7b578215529231d00d86d07cc8c7b1608db04b7c64960399db4fa21f73bd4)  | [first payout](https://stellar.expert/explorer/testnet/tx/956bbac1c5843911320919846c6abff7ca9b795a5b9a0511e63081f63631fdbf)  |
+| Contract                                   | [`CDEBVU…GMKXR2`](https://stellar.expert/explorer/testnet/contract/CDEBVUVAJZGEVI6BEJOP7FMR7D55PM7YR5EFHLV2FM3LQN6VMTGMKXR2) | [`CDFUK3…RMNXOH`](https://stellar.expert/explorer/testnet/contract/CDFUK34WKNXED2H7TQIL6VOLQN3NFYZUYQSMFUPL3ICEM3VFWERMNXOH) |
+| A dishonest result, rejected on the ledger | [OrderSkipped](https://stellar.expert/explorer/testnet/tx/9890eada17a001522bb38dffced9eb89b4cc6d360b5d543c22354e0d697d0310)  | [OrderSkipped](https://stellar.expert/explorer/testnet/tx/429a43acfef88c17fe6d16ded63d9ecee835e2eeca7156bbe40f28e1d5448492)  |
+| The honest result, accepted                | [settlement](https://stellar.expert/explorer/testnet/tx/fd9b0e627ff47c37824180ced55e934013a12f0f2b98a3dc4579b3b099a358ef)    | [settlement](https://stellar.expert/explorer/testnet/tx/84ccc58ea77d096939356581a91a2b4e2ba449157ff6a6dcbdb4856117d98303)    |
+| Customers paid                             | [first payout](https://stellar.expert/explorer/testnet/tx/8796f49eb4f6d93e5e046fbd40cf69e8c8d75613bdb813617fab93979bfb2f82)  | [first payout](https://stellar.expert/explorer/testnet/tx/fda0dcbf2dec22b5006de00f1589fddbb74c198478b88dce41c0bb2d8d102977)  |
 
 Settling all 100 orders took one transaction, 1.2% of the computation it may use, and a fee of 0.24 XLM.
 Every transaction of both runs is in [`deployments/`](deployments), and `npm run costs` reads the figures
@@ -55,7 +55,7 @@ Both contracts run exactly the code in this repository. Check it with the
 [Stellar CLI](https://developers.stellar.org/docs/tools/cli):
 
 ```bash
-stellar contract fetch --network testnet --id CBYQCWFJUAM5ADNR4KDB273RDRY7IH3ZNAVSA7OXRGWDJKUVW5H5AU6K --out-file deployed.wasm
+stellar contract fetch --network testnet --id CDEBVUVAJZGEVI6BEJOP7FMR7D55PM7YR5EFHLV2FM3LQN6VMTGMKXR2 --out-file deployed.wasm
 cmp deployed.wasm app/public/fairing.wasm && echo identical
 ```
 
@@ -85,7 +85,8 @@ Finding fair prices is hard. Checking them is easy. So Fairing does the hard par
 that matters on-chain.
 
 1. **Collect.** The first order opens a batch. Each order says what it sells, what it wants and the lowest
-   rate it accepts. The contract holds the tokens.
+   rate it accepts. The contract holds the tokens, and turns away tiny orders and absurd limits that could
+   spoil the batch for everyone else.
 2. **Solve.** Once the batch closes, anyone computes one price per currency and one fill per order.
 3. **Check.** The contract goes through the orders once. The first result that passes all four rules is
    final:
@@ -123,8 +124,8 @@ No code was taken from either project.
 ## Code
 
 The four rules are written once, in Rust, and shared by the contract and the solver. The tests check them
-against a second version in TypeScript. On random batches of 2 to 100 orders, the solver cleared 24,998 of
-25,000.
+against a second version in TypeScript. On 25,000 random batches of 2 to 100 orders, the solver found a
+result for every one.
 
 | Folder                                                  | Content                                                      |
 | ------------------------------------------------------- | ------------------------------------------------------------ |

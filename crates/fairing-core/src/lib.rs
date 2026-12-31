@@ -37,8 +37,8 @@
 pub const MAX_ASSETS: usize = 8;
 /// `min_rate` is "units of `buy` per unit of `sell`" times this.
 pub const RATE_SCALE: i128 = 1_000_000_000_000;
-/// Largest `min_rate` any market can accept (a rate of one million). A market
-/// sets its own, lower bound: see `max_rate` in the contract.
+/// Largest `min_rate` any market can accept (a rate of one million). The contract
+/// usually allows much less: see `MAX_PREMIUM` there.
 pub const MAX_RATE: i128 = 1_000_000 * RATE_SCALE;
 /// Largest accepted price. Prices are relative, so only ratios matter. The more
 /// digits there are, the further apart currencies can be without losing

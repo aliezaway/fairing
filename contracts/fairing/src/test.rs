@@ -2,14 +2,20 @@ extern crate std;
 
 use super::*;
 use fairing_core::RATE_SCALE;
-use soroban_sdk::testutils::{Address as _, Ledger};
+use soroban_sdk::testutils::{Address as _, IssuerFlags, Ledger};
 use soroban_sdk::{token::StellarAssetClient, vec};
 use std::vec::Vec as StdVec;
 
 const BATCH: u32 = 10;
 const SETTLE: u32 = 20;
 const UNIT: i128 = 10_000_000;
-const HIGHEST: i128 = 100 * RATE_SCALE;
+/// Every asset has the same smallest order here, so limits can go up to this.
+const HIGHEST: i128 = MAX_PREMIUM * RATE_SCALE;
+
+fn list(env: &Env, tokens: &[Address], min_amount: i128) -> Vec<Asset> {
+    let assets = tokens.iter().cloned();
+    Vec::from_iter(env, assets.map(|token| Asset { token, min_amount }))
+}
 
 struct Market<'a> {
     env: Env,
@@ -24,12 +30,16 @@ impl Market<'_> {
         let admin = Address::generate(&env);
         let assets: StdVec<Address> = (0..assets)
             .map(|_| {
-                env.register_stellar_asset_contract_v2(admin.clone())
-                    .address()
+                let asset = env.register_stellar_asset_contract_v2(admin.clone());
+                asset.issuer().set_flag(IssuerFlags::RevocableFlag);
+                asset.address()
             })
             .collect();
-        let list = Vec::from_slice(&env, &assets);
-        let id = env.register(Fairing, (list, HIGHEST, BATCH, SETTLE));
+        Self::with(env, assets)
+    }
+
+    fn with(env: Env, assets: StdVec<Address>) -> Self {
+        let id = env.register(Fairing, (list(&env, &assets, UNIT), BATCH, SETTLE));
         Market {
             fairing: FairingClient::new(&env, &id),
             env,
@@ -271,13 +281,13 @@ fn malformed_orders_are_refused() {
     let m = Market::new(2);
     let owner = Address::generate(&m.env);
     for (sell, buy, amount, rate) in [
-        (0, 0, 1, 1),
-        (0, 2, 1, 1),
-        (2, 0, 1, 1),
+        (0, 0, UNIT, 1),
+        (0, 2, UNIT, 1),
+        (2, 0, UNIT, 1),
         (0, 1, 0, 1),
-        (0, 1, -1, 1),
-        (0, 1, 1, 0),
-        (0, 1, 1, i128::MAX),
+        (0, 1, -UNIT, 1),
+        (0, 1, UNIT, 0),
+        (0, 1, UNIT, i128::MAX),
         (0, 1, i128::MAX, 1),
     ] {
         assert_eq!(
@@ -292,36 +302,272 @@ fn malformed_orders_are_refused() {
 fn a_market_needs_distinct_assets() {
     let env = Env::default();
     let asset = Address::generate(&env);
-    let twice = vec![&env, asset.clone(), asset];
-    env.register(Fairing, (twice, HIGHEST, BATCH, SETTLE));
+    let twice = list(&env, &[asset.clone(), asset], UNIT);
+    env.register(Fairing, (twice, BATCH, SETTLE));
 }
 
 #[test]
 #[should_panic(expected = "Error(Contract, #10)")]
-fn a_market_cannot_accept_any_rate_whatever() {
+fn a_market_needs_a_smallest_order() {
     let env = Env::default();
-    let assets = vec![&env, Address::generate(&env), Address::generate(&env)];
-    env.register(Fairing, (assets, fairing_core::MAX_RATE + 1, BATCH, SETTLE));
+    let tokens = [Address::generate(&env), Address::generate(&env)];
+    env.register(Fairing, (list(&env, &tokens, 0), BATCH, SETTLE));
 }
 
 #[test]
-fn a_market_sets_the_highest_rate() {
+fn tiny_orders_and_absurd_limits_are_refused() {
     let m = Market::new(2);
     m.place(0, 1, UNIT, HIGHEST);
     let owner = Address::generate(&m.env);
-    let placed = m.fairing.try_place(&owner, &0, &1, &UNIT, &(HIGHEST + 1));
-    assert_eq!(placed, Err(Ok(Error::BadOrder)));
-    // `check` judges only orders that could have been placed.
     let mut orders = m.fairing.batch(&0).unwrap().orders;
-    let ask = |orders: &Vec<Order>| {
+    let accepted = orders.get_unchecked(0);
+    for (amount, min_rate) in [(UNIT - 1, 1), (UNIT, HIGHEST + 1)] {
+        let placed = m.fairing.try_place(&owner, &0, &1, &amount, &min_rate);
+        assert_eq!(placed, Err(Ok(Error::BadOrder)));
+        // `check` judges only orders that could have been placed.
+        orders.set(
+            0,
+            Order {
+                amount,
+                min_rate,
+                ..accepted.clone()
+            },
+        );
         let (prices, groups) = (m.list(&[1, 1]), vec![&m.env, 0, 0]);
-        m.fairing.try_check(orders, &prices, &groups, &m.list(&[0]))
+        let checked = m
+            .fairing
+            .try_check(&orders, &prices, &groups, &m.list(&[0]));
+        assert_eq!(checked, Err(Ok(Error::BadOrder)));
+    }
+}
+
+/// The smallest orders say that one unit of the first asset is worth 20,000 of
+/// the second. Limits may be 100 times off in either direction, and no more.
+#[test]
+fn limits_are_bounded_by_what_the_assets_are_worth() {
+    let env = Env::default();
+    let tokens = [Address::generate(&env), Address::generate(&env)];
+    let mut assets = list(&env, &tokens, UNIT);
+    let mut second = assets.get_unchecked(1);
+    second.min_amount = 20_000 * UNIT;
+    assets.set(1, second);
+    let config = Config {
+        assets,
+        batch_ledgers: BATCH,
+        settle_ledgers: SETTLE,
     };
-    assert!(ask(&orders).is_ok());
-    let mut order = orders.get_unchecked(0);
-    order.min_rate += 1;
-    orders.set(0, order);
-    assert_eq!(ask(&orders), Err(Ok(Error::BadOrder)));
+    let accepts = |sell, buy, min_rate| {
+        config.accepts(&Order {
+            owner: tokens[0].clone(),
+            sell,
+            buy,
+            amount: 20_000 * UNIT,
+            min_rate,
+        })
+    };
+    // Up to the general limit of a million.
+    assert!(accepts(0, 1, 1_000_000 * RATE_SCALE));
+    assert!(accepts(1, 0, RATE_SCALE / 200) && !accepts(1, 0, RATE_SCALE / 200 + 1));
+}
+
+#[test]
+fn placing_and_cancelling_does_not_use_up_a_batch() {
+    let m = Market::new(2);
+    m.place(1, 0, UNIT, RATE_SCALE);
+    for _ in 0..3 * MAX_ORDERS {
+        let (owner, ticket) = m.place(0, 1, UNIT, RATE_SCALE);
+        assert_eq!(ticket, Ticket { batch: 0, index: 1 });
+        m.fairing.cancel(&0, &1);
+        assert_eq!(m.balance(0, &owner), UNIT);
+    }
+    // A batch that was nearly full before someone left stays open too.
+    let place = || m.place(0, 1, UNIT, RATE_SCALE).1;
+    for index in 1..MAX_ORDERS - 1 {
+        assert_eq!(place(), Ticket { batch: 0, index });
+    }
+    m.fairing.cancel(&0, &7);
+    assert_eq!(place(), Ticket { batch: 0, index: 7 });
+    let last = MAX_ORDERS - 1;
+    assert_eq!(
+        place(),
+        Ticket {
+            batch: 0,
+            index: last
+        }
+    );
+    assert_eq!(place(), Ticket { batch: 1, index: 0 });
+}
+
+/// A frozen account cannot receive tokens. Everyone else is paid in the same
+/// call, and the frozen owner gets the rest once the account works again.
+#[test]
+fn a_frozen_customer_does_not_hold_up_the_others() {
+    let m = Market::new(3);
+    let owners = m.ring();
+    m.place(0, 1, 100 * UNIT, 2 * RATE_SCALE);
+    m.pass(BATCH);
+    let full = 100 * UNIT;
+    m.try_settle(&[1_000; 3], &[full, full, full, 0]).unwrap();
+    let bought = StellarAssetClient::new(&m.env, &m.assets[1]);
+    bought.set_authorized(&owners[0], &false);
+    let everyone = vec![&m.env, 0, 1, 2, 3];
+    assert_eq!(m.fairing.claim(&0, &everyone), 1);
+    assert_eq!(
+        (m.balance(2, &owners[1]), m.balance(0, &owners[2])),
+        (full, full)
+    );
+    assert_eq!(m.balance(1, &owners[0]), 0);
+    assert!(!m.fairing.is_claimed(&0, &0) && m.fairing.is_claimed(&0, &1));
+    bought.set_authorized(&owners[0], &true);
+    assert_eq!(m.fairing.claim(&0, &everyone), 0);
+    assert_eq!(m.balance(1, &owners[0]), full);
+    assert!(m.fairing.is_claimed(&0, &0));
+    for asset in 0..3 {
+        assert_eq!(m.balance(asset, &m.fairing.address), 0);
+    }
+}
+
+/// A token that keeps 1% of every transfer for itself.
+mod toll {
+    use soroban_sdk::{contract, contractimpl, Address, Env};
+
+    #[contract]
+    pub struct Toll;
+
+    #[contractimpl]
+    impl Toll {
+        pub fn balance(env: Env, id: Address) -> i128 {
+            env.storage().persistent().get(&id).unwrap_or(0)
+        }
+        pub fn mint(env: Env, to: Address, amount: i128) {
+            let balance = Self::balance(env.clone(), to.clone());
+            env.storage().persistent().set(&to, &(balance + amount));
+        }
+        pub fn transfer(env: Env, from: Address, to: Address, amount: i128) {
+            Self::mint(env.clone(), from, -amount);
+            Self::mint(env, to, amount * 99 / 100);
+        }
+    }
+}
+
+#[test]
+fn a_token_that_takes_a_fee_is_refused() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let tokens = std::vec![env.register(toll::Toll, ()), env.register(toll::Toll, ())];
+    let m = Market::with(env, tokens);
+    let owner = Address::generate(&m.env);
+    toll::TollClient::new(&m.env, &m.assets[0]).mint(&owner, &(5 * UNIT));
+    assert_eq!(
+        m.fairing
+            .try_place(&owner, &0, &1, &(5 * UNIT), &RATE_SCALE),
+        Err(Ok(Error::BadToken))
+    );
+    assert_eq!(m.balance(0, &owner), 5 * UNIT);
+    assert_eq!(m.fairing.latest(), None);
+}
+
+/// Dozens of markets in which everything happens in random order: orders,
+/// cancellations, honest and useless settlements, claims, frozen accounts and
+/// long pauses. In the end nobody has lost anything: every owner holds what the
+/// accepted prices promise, and the contract holds rounding leftovers at most.
+#[test]
+fn whatever_happens_the_money_adds_up() {
+    let mut state = 1_u64;
+    let mut below = |n: u64| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state >> 11) % n
+    };
+    let mut settled = 0;
+    for _ in 0..60 {
+        let n = 2 + below(3) as usize;
+        let m = Market::new(n);
+        // The limits for one transaction are tested in tests/resources.rs.
+        m.env.cost_estimate().budget().reset_unlimited();
+        let mut owners: StdVec<(u32, u32, Address)> = StdVec::new();
+        let mut minted = std::vec![0_i128; n];
+        for _ in 0..40 {
+            let batch = m
+                .fairing
+                .latest()
+                .map_or(0, |b| below(u64::from(b) + 1) as u32);
+            let size = m.fairing.batch(&batch).map_or(0, |b| b.orders.len());
+            let index = below(u64::from(size) + 1) as u32;
+            match below(14) {
+                0..=6 => {
+                    let sell = below(n as u64) as u32;
+                    let buy = (sell + 1 + below(n as u64 - 1) as u32) % n as u32;
+                    let amount = UNIT + below(1_000_000_000) as i128;
+                    let limit = RATE_SCALE * (90 + below(12) as i128) / 100;
+                    let (owner, ticket) = m.place(sell, buy, amount, limit);
+                    minted[sell as usize] += amount;
+                    owners.retain(|o| (o.0, o.1) != (ticket.batch, ticket.index));
+                    owners.push((ticket.batch, ticket.index, owner));
+                }
+                7 => drop(m.fairing.try_cancel(&batch, &index)),
+                8 => m.pass(1 + below(u64::from(BATCH)) as u32),
+                9..=11 => {
+                    if let Some(found) = m.fairing.batch(&batch) {
+                        let orders: StdVec<_> = found.orders.iter().map(|o| o.terms()).collect();
+                        if let Some(s) = fairing_solver::solve(n, &orders) {
+                            let groups = Vec::from_slice(&m.env, &s.groups);
+                            let (prices, fills) = (m.list(&s.prices), m.list(&s.fills));
+                            let nothing = m.list(&std::vec![0; orders.len()]);
+                            let _ = m.fairing.try_settle(&batch, &prices, &groups, &nothing);
+                            let result = m.fairing.try_settle(&batch, &prices, &groups, &fills);
+                            let trades = s.fills.iter().any(|&fill| fill > 0);
+                            settled += u32::from(result.is_ok() && trades);
+                        }
+                    }
+                }
+                12 => {
+                    if !owners.is_empty() {
+                        let (_, _, owner) = &owners[below(owners.len() as u64) as usize];
+                        let asset = &m.assets[below(n as u64) as usize];
+                        let token = StellarAssetClient::new(&m.env, asset);
+                        token.set_authorized(owner, &(below(2) == 0));
+                    }
+                }
+                _ => drop(m.fairing.try_claim(&batch, &vec![&m.env, index, index])),
+            }
+        }
+        // Everything ends: accounts work again, time runs out, everyone claims.
+        for (_, _, owner) in &owners {
+            for asset in &m.assets {
+                StellarAssetClient::new(&m.env, asset).set_authorized(owner, &true);
+            }
+        }
+        m.pass(BATCH + SETTLE);
+        let Some(last) = m.fairing.latest() else {
+            continue;
+        };
+        let mut dust = std::vec![0_i128; n];
+        for id in 0..=last {
+            let orders = m.fairing.batch(&id).unwrap().orders;
+            let all = Vec::from_iter(&m.env, 0..orders.len());
+            assert_eq!(m.fairing.claim(&id, &all), 0);
+            let settlement = m.fairing.settlement(&id);
+            for (i, order) in orders.iter().enumerate().filter(|(_, o)| o.amount > 0) {
+                let (filled, bought) = settlement.as_ref().map_or((0, 0), |s| {
+                    let price = |asset| s.prices.get_unchecked(asset);
+                    let filled = s.fills.get_unchecked(i as u32);
+                    (filled, payout(filled, price(order.sell), price(order.buy)))
+                });
+                assert_eq!(m.balance(order.buy, &order.owner), bought);
+                assert_eq!(m.balance(order.sell, &order.owner), order.amount - filled);
+                assert!(bought * RATE_SCALE > filled * order.min_rate - RATE_SCALE);
+                dust[order.sell as usize] += filled;
+                dust[order.buy as usize] -= bought;
+            }
+        }
+        for (asset, left) in dust.iter().enumerate() {
+            let held = m.balance(asset as u32, &m.fairing.address);
+            assert!(held == *left && (0..100).contains(&held), "{held} left");
+        }
+    }
+    assert!(settled > 20, "only {settled} settlements");
 }
 
 #[test]

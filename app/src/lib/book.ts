@@ -5,19 +5,23 @@ export interface Currency {
   code: string;
   /** Rough value in US dollars. Only used to make up orders and to add up totals. */
   usd: number;
+  /** Smallest order in the example market: about ten dollars in every currency. */
+  smallest: number;
 }
 
 /** Demo tokens. They are issued by throwaway accounts and are not real money. */
 export const CURRENCIES: Currency[] = [
-  { code: 'USD', usd: 1 },
-  { code: 'EUR', usd: 1.06 },
-  { code: 'ZAR', usd: 0.0555 },
-  { code: 'BRL', usd: 0.17 },
-  { code: 'MXN', usd: 0.052 },
+  { code: 'USD', usd: 1, smallest: 10 },
+  { code: 'EUR', usd: 1.06, smallest: 10 },
+  { code: 'ZAR', usd: 0.0555, smallest: 200 },
+  { code: 'BRL', usd: 0.17, smallest: 60 },
+  { code: 'MXN', usd: 0.052, smallest: 200 },
 ];
 
-/** The highest rate the example market accepts. The highest fair one is about 20, euros to pesos. */
-export const HIGHEST_RATE = 100;
+/** The highest rate an order may ask for: 100 times what the smallest orders suggest. */
+export function highestRate(sell: number, buy: number): number {
+  return (100 * CURRENCIES[buy]!.smallest) / CURRENCIES[sell]!.smallest;
+}
 
 /** Stands in for a firm's number in the order of a visitor with a wallet. */
 export const VISITOR = -1;

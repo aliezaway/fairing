@@ -5,9 +5,8 @@
 //! accepts the first proposal that satisfies the rules in `fairing-core` and
 //! rejects every other one, so proposers need no permission, bond or trust.
 //!
-//! There is no owner, no upgrade path and no fee. Tokens leave the contract in
-//! exactly three ways: `cancel` and `claim` pay the order's owner, and nothing
-//! else moves them.
+//! There is no owner, no upgrade path and no fee. Tokens leave the contract only
+//! through `cancel` and `claim`, and both pay nobody but the order's owner.
 #![no_std]
 
 mod error;
@@ -15,9 +14,9 @@ mod storage;
 mod types;
 
 pub use error::Error;
-pub use types::{Batch, Config, Order, Settlement, Ticket};
+pub use types::{Asset, Batch, Config, Order, Settlement, Ticket, MAX_PREMIUM};
 
-use fairing_core::{payout, Checker, MAX_ASSETS, MAX_RATE};
+use fairing_core::{payout, Checker, MAX_AMOUNT, MAX_ASSETS};
 use soroban_sdk::{
     contract, contractevent, contractimpl, panic_with_error, token, Address, Env, Vec,
 };
@@ -54,14 +53,14 @@ pub struct Settled {
 }
 
 #[contractevent]
-pub struct Claimed {
+pub struct Paid {
     #[topic]
     pub batch: u32,
     #[topic]
     pub owner: Address,
     pub index: u32,
-    pub bought: i128,
-    pub returned: i128,
+    pub asset: u32,
+    pub amount: i128,
 }
 
 #[contract]
@@ -71,41 +70,31 @@ pub struct Fairing;
 impl Fairing {
     /// Creates a market for a fixed list of tokens.
     ///
-    /// No order may ask for more than `max_rate`, which has the same unit as
-    /// `min_rate` in `place`. Set it a few times above the highest rate between
-    /// any two of the tokens. The lower it is, the less a few orders with absurd
-    /// limits can distort the prices of a batch.
+    /// Each token comes with its smallest order. Choose amounts that are worth
+    /// about the same, for example ten dollars: they also tell the contract
+    /// roughly what the tokens are worth, so it can refuse absurd limits.
     ///
     /// A batch takes orders for `batch_ledgers` ledgers after its first order,
     /// then accepts settlements for `settle_ledgers` ledgers. If nobody settles
     /// in time, every order can be claimed back in full.
-    pub fn __constructor(
-        env: Env,
-        assets: Vec<Address>,
-        max_rate: i128,
-        batch_ledgers: u32,
-        settle_ledgers: u32,
-    ) {
+    pub fn __constructor(env: Env, assets: Vec<Asset>, batch_ledgers: u32, settle_ledgers: u32) {
         let count = assets.len();
         let distinct = assets
             .iter()
             .enumerate()
-            .all(|(i, asset)| assets.first_index_of(asset) == Some(i as u32));
-        if !(2..=MAX_ASSETS as u32).contains(&count) || !distinct {
+            .all(|(i, asset)| !assets.iter().take(i).any(|a| a.token == asset.token));
+        let sized = |asset: Asset| (1..=MAX_AMOUNT).contains(&asset.min_amount);
+        if !(2..=MAX_ASSETS as u32).contains(&count) || !distinct || !assets.iter().all(sized) {
             panic_with_error!(&env, Error::BadConfig);
         }
         let sensible = 1..=storage::KEEP_LEDGERS;
-        if !(1..=MAX_RATE).contains(&max_rate)
-            || !sensible.contains(&batch_ledgers)
-            || !sensible.contains(&settle_ledgers)
-        {
+        if !sensible.contains(&batch_ledgers) || !sensible.contains(&settle_ledgers) {
             panic_with_error!(&env, Error::BadConfig);
         }
         storage::set_config(
             &env,
             &Config {
                 assets,
-                max_rate,
                 batch_ledgers,
                 settle_ledgers,
             },
@@ -114,7 +103,9 @@ impl Fairing {
 
     /// Sells up to `amount` of asset `sell` for asset `buy`, at `min_rate` or
     /// better. The rate is units of `buy` per unit of `sell`, times 10^12.
-    /// The tokens are held by the contract until `cancel` or `claim`.
+    /// The tokens are held by the contract until `cancel` or `claim`. An order
+    /// takes the place of a cancelled one if there is any, so nobody can use up
+    /// a batch by placing and cancelling.
     pub fn place(
         env: Env,
         owner: Address,
@@ -132,7 +123,7 @@ impl Fairing {
             amount,
             min_rate,
         };
-        if !order.terms().is_placeable(config.assets.len()) || min_rate > config.max_rate {
+        if !config.accepts(&order) {
             return Err(Error::BadOrder);
         }
 
@@ -152,18 +143,28 @@ impl Fairing {
                 )
             }
         };
-        let index = batch.orders.len();
-        batch.orders.push_back(order.clone());
-        if batch.orders.len() == MAX_ORDERS {
+        let index = match batch.orders.iter().position(|o| o.amount == 0) {
+            Some(free) => {
+                batch.orders.set(free as u32, order.clone());
+                free as u32
+            }
+            None => {
+                batch.orders.push_back(order.clone());
+                batch.orders.len() - 1
+            }
+        };
+        if batch.orders.len() == MAX_ORDERS && batch.orders.iter().all(|o| o.amount > 0) {
             batch.closes_at = now;
         }
         storage::set_batch(&env, id, &batch);
 
-        token_client(&env, &config, sell).transfer(
-            &order.owner,
-            env.current_contract_address(),
-            &amount,
-        );
+        let token = token_client(&env, &config, sell);
+        let here = env.current_contract_address();
+        let before = token.balance(&here);
+        token.transfer(&order.owner, &here, &amount);
+        if token.balance(&here) != before + amount {
+            return Err(Error::BadToken);
+        }
         Placed {
             batch: id,
             owner: order.owner,
@@ -248,7 +249,11 @@ impl Fairing {
     /// Pays out orders of a settled batch, or refunds orders of a batch that
     /// nobody settled in time. Tokens always go to the order's owner, so
     /// anyone may call this on their behalf.
-    pub fn claim(env: Env, batch: u32, indexes: Vec<u32>) -> Result<(), Error> {
+    ///
+    /// A payment that a token refuses, for example because the owner's account
+    /// is frozen, is left for later and does not hold up any other. Returns how
+    /// many payments were refused.
+    pub fn claim(env: Env, batch: u32, indexes: Vec<u32>) -> Result<u32, Error> {
         let config = storage::config(&env);
         let found = storage::batch(&env, batch).ok_or(Error::UnknownBatch)?;
         let settlement = storage::settlement(&env, batch);
@@ -257,15 +262,11 @@ impl Fairing {
             return Err(Error::NotSettled);
         }
 
-        let mut claimed = storage::claimed(&env, batch);
+        let here = env.current_contract_address();
+        let mut paid = storage::paid(&env, batch);
+        let mut refused = 0;
         for index in indexes.iter() {
             let order = found.orders.get(index).ok_or(Error::UnknownOrder)?;
-            let bit = 1_u128 << index;
-            if order.amount == 0 || claimed & bit != 0 {
-                continue;
-            }
-            claimed |= bit;
-
             let (filled, bought) = match &settlement {
                 Some(s) => {
                     let filled = s.fills.get_unchecked(index);
@@ -274,27 +275,35 @@ impl Fairing {
                 }
                 None => (0, 0),
             };
+            let bit = 1_u128 << index;
             let returned = order.amount - filled;
-            for (asset, amount) in [(order.buy, bought), (order.sell, returned)] {
-                if amount > 0 {
-                    token_client(&env, &config, asset).transfer(
-                        &env.current_contract_address(),
-                        &order.owner,
-                        &amount,
-                    );
+            for (done, asset, amount) in [
+                (&mut paid.0, order.buy, bought),
+                (&mut paid.1, order.sell, returned),
+            ] {
+                if *done & bit != 0 {
+                    continue;
                 }
+                if amount > 0 {
+                    let token = token_client(&env, &config, asset);
+                    if !matches!(token.try_transfer(&here, &order.owner, &amount), Ok(Ok(()))) {
+                        refused += 1;
+                        continue;
+                    }
+                    Paid {
+                        batch,
+                        owner: order.owner.clone(),
+                        index,
+                        asset,
+                        amount,
+                    }
+                    .publish(&env);
+                }
+                *done |= bit;
             }
-            Claimed {
-                batch,
-                owner: order.owner,
-                index,
-                bought,
-                returned,
-            }
-            .publish(&env);
         }
-        storage::set_claimed(&env, batch, claimed);
-        Ok(())
+        storage::set_paid(&env, batch, paid);
+        Ok(refused)
     }
 
     /// Runs the settlement rules on any list of orders without touching state.
@@ -308,8 +317,10 @@ impl Fairing {
         fills: Vec<i128>,
     ) -> Result<Vec<i128>, Error> {
         let config = storage::config(&env);
-        let assets = config.assets.len();
-        let possible = |o: Order| o.terms().is_batchable(assets) && o.min_rate <= config.max_rate;
+        // A cancelled order has no amount left but was fine when it was placed.
+        let possible = |o: Order| {
+            o.amount == 0 && o.terms().is_batchable(config.assets.len()) || config.accepts(&o)
+        };
         if !orders.iter().all(possible) {
             return Err(Error::BadOrder);
         }
@@ -322,7 +333,7 @@ impl Fairing {
         Ok(out)
     }
 
-    /// The market's tokens, highest rate and timing.
+    /// The market's tokens, their smallest orders, and its timing.
     pub fn config(env: Env) -> Config {
         storage::config(&env)
     }
@@ -342,9 +353,10 @@ impl Fairing {
         storage::settlement(&env, batch)
     }
 
-    /// Whether an order has been paid out or refunded.
+    /// Whether an order has been paid out or refunded completely.
     pub fn is_claimed(env: Env, batch: u32, index: u32) -> bool {
-        index < MAX_ORDERS && storage::claimed(&env, batch) & (1_u128 << index) != 0
+        let (bought, returned) = storage::paid(&env, batch);
+        index < MAX_ORDERS && bought & returned & (1_u128 << index) != 0
     }
 }
 
@@ -369,7 +381,7 @@ fn verify(
 }
 
 fn token_client<'a>(env: &Env, config: &Config, asset: u32) -> token::Client<'a> {
-    token::Client::new(env, &config.assets.get_unchecked(asset))
+    token::Client::new(env, &config.assets.get_unchecked(asset).token)
 }
 
 #[cfg(test)]

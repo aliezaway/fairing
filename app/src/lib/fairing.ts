@@ -53,9 +53,18 @@ export class Fairing {
     return this.send(source, 'settle', { batch, ...solution });
   }
 
-  /** Pays the owners of these orders. At most about 25 fit into one call. */
-  claim(source: Keypair, batch: number, indexes: number[]): Promise<Receipt> {
-    return this.send(source, 'claim', { batch, indexes }, { headroom: true });
+  /**
+   * Pays the owners of these orders. At most about 25 fit into one call.
+   * `refused` counts payments that a token did not allow, for example to a
+   * frozen account. They can be claimed again.
+   */
+  async claim(
+    source: Keypair,
+    batch: number,
+    indexes: number[],
+  ): Promise<Receipt & { refused: number }> {
+    const receipt = await this.send(source, 'claim', { batch, indexes }, { headroom: true });
+    return { ...receipt, refused: this.read<number>('claim', receipt.value!) };
   }
 
   /** Asks the contract whether it would accept a settlement, without sending it. */

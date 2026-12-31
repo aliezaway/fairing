@@ -40,11 +40,12 @@ pub fn solve(assets: usize, orders: &[Order]) -> Option<Solution> {
     }
     let groups = prices::groups(assets, orders);
     // `share` is the part of the tolerance used for smoothing. A smaller share
-    // gives sharper prices, a larger one is easier to converge.
-    let tries = [Measure::Batch, Measure::Asset]
-        .into_iter()
-        .flat_map(|measure| [0.9, 0.5, 0.2].map(|share| (measure, share)));
-    tries.into_iter().find_map(|(measure, share)| {
+    // gives sharper prices, a larger one is easier to converge. Nearly every
+    // batch is solved by the first.
+    let shares = [0.9, 0.5, 0.2, 0.7, 0.35, 0.1, 0.03].into_iter();
+    let mut tries =
+        shares.flat_map(|share| [Measure::Batch, Measure::Asset].map(|measure| (measure, share)));
+    tries.find_map(|(measure, share)| {
         let log_prices = prices::equilibrium(assets, orders, &groups, share, measure);
         (0..ATTEMPTS).find_map(|attempt| {
             let prices = prices::round(&log_prices, &groups, attempt)?;

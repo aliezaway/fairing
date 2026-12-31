@@ -13,8 +13,7 @@ enum Key {
     Latest,
     Batch(u32),
     Settlement(u32),
-    /// One bit per order.
-    Claimed(u32),
+    Paid(u32),
 }
 
 fn write(env: &Env, key: &Key, value: &impl IntoVal<Env, Val>) {
@@ -63,10 +62,14 @@ pub fn settlement(env: &Env, id: u32) -> Option<Settlement> {
     read(env, &Key::Settlement(id))
 }
 
-pub fn set_claimed(env: &Env, id: u32, bits: u128) {
-    write(env, &Key::Claimed(id), &bits);
+/// Two sets of bits with one bit per order: who has received what they bought,
+/// and who has received what they did not sell.
+pub type Paid = (u128, u128);
+
+pub fn set_paid(env: &Env, id: u32, paid: Paid) {
+    write(env, &Key::Paid(id), &paid);
 }
 
-pub fn claimed(env: &Env, id: u32) -> u128 {
-    read(env, &Key::Claimed(id)).unwrap_or(0)
+pub fn paid(env: &Env, id: u32) -> Paid {
+    read(env, &Key::Paid(id)).unwrap_or_default()
 }

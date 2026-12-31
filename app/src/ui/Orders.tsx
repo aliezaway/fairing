@@ -1,9 +1,9 @@
 import {
   CURRENCIES,
   type DemoOrder,
-  HIGHEST_RATE,
   VISITOR,
   demoOrders,
+  highestRate,
   toRate,
 } from '../lib/book.ts';
 import { letter } from '../lib/sandbox.ts';
@@ -29,7 +29,8 @@ export function Orders({ orders, solution, onChange }: Props) {
     // Choosing the currency on the other side swaps the two.
     if (next.sell === next.buy) next[side === 'sell' ? 'buy' : 'sell'] = orders[index]![side];
     const fair = CURRENCIES[next.sell]!.usd / CURRENCIES[next.buy]!.usd;
-    change(index, { ...next, minRate: toRate(fair * 0.995) });
+    const amount = toAmount(Number(next.amount) / UNIT, next.sell);
+    change(index, { ...next, amount, minRate: toRate(fair * 0.995) });
   };
 
   const mine = orders.filter((o) => o.firm === VISITOR);
@@ -79,9 +80,7 @@ export function Orders({ orders, solution, onChange }: Props) {
                         label={`Amount, ${name}`}
                         value={Number(order.amount) / UNIT}
                         digits={12}
-                        onCommit={(v) =>
-                          change(i, { amount: BigInt(Math.round(clamp(v, 1, 1e9))) * BigInt(UNIT) })
-                        }
+                        onCommit={(v) => change(i, { amount: toAmount(v, order.sell) })}
                       />
                       <Currency
                         label={`Sells, ${name}`}
@@ -102,7 +101,11 @@ export function Orders({ orders, solution, onChange }: Props) {
                       label={`Lowest rate, ${name}`}
                       value={Number(order.minRate) / Number(RATE_SCALE)}
                       digits={5}
-                      onCommit={(v) => change(i, { minRate: toRate(clamp(v, 1e-9, HIGHEST_RATE)) })}
+                      onCommit={(v) =>
+                        change(i, {
+                          minRate: toRate(clamp(v, 1e-9, highestRate(order.sell, order.buy))),
+                        })
+                      }
                     />
                   </td>
                   <td className="number">{matched ? rate?.toPrecision(5) : 'no seller'}</td>
@@ -138,6 +141,11 @@ function Currency({
       ))}
     </select>
   );
+}
+
+/** Whole tokens, and never less than the market's smallest order. */
+function toAmount(tokens: number, asset: number): bigint {
+  return BigInt(Math.round(clamp(tokens, CURRENCIES[asset]!.smallest, 1e9))) * BigInt(UNIT);
 }
 
 function clamp(value: number, low: number, high: number): number {

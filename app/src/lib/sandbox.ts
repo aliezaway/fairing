@@ -5,7 +5,7 @@
  */
 import { Address, Asset, Keypair, Operation, hash, type xdr } from '@stellar/stellar-sdk';
 import { Spec } from '@stellar/stellar-sdk/contract';
-import { CURRENCIES, type DemoOrder, HIGHEST_RATE, VISITOR, toRate } from './book.ts';
+import { CURRENCIES, type DemoOrder, VISITOR } from './book.ts';
 import { Fairing, type Order } from './fairing.ts';
 import { type Network, type Signer, type Wallet, patiently, sleep } from './network.ts';
 import { UNIT } from './solver.ts';
@@ -69,8 +69,10 @@ export async function createSandbox(
       address: new Address(operator.publicKey()),
       wasmHash,
       constructorArgs: spec.funcArgsToScVals('__constructor', {
-        assets: assets.map((a) => a.contractId(network.config.passphrase)),
-        max_rate: toRate(HIGHEST_RATE),
+        assets: assets.map((asset, i) => ({
+          token: asset.contractId(network.config.passphrase),
+          min_amount: BigInt(CURRENCIES[i]!.smallest) * BigInt(UNIT),
+        })),
         batch_ledgers: openLedgers(firms.length, orders.length),
         settle_ledgers: SETTLE_LEDGERS,
       }),
@@ -132,8 +134,9 @@ export async function claimAll(
   const size = 20;
   for (let first = 0; first < count; first += size) {
     const indexes = Array.from({ length: Math.min(size, count - first) }, (_, i) => first + i);
-    const { hash } = await fairing.claim(operator, batch, indexes);
+    const { hash, refused } = await fairing.claim(operator, batch, indexes);
     log(`Orders ${first + 1} to ${first + indexes.length} paid out`, hash);
+    if (refused > 0) log(`${refused} payments were refused and can be claimed later`);
   }
 }
 

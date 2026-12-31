@@ -1,13 +1,38 @@
+use fairing_core::RATE_SCALE;
 use soroban_sdk::{contracttype, Address, Vec};
+
+/// An order may ask for at most this many times the rate that the smallest
+/// orders of its two assets suggest.
+pub const MAX_PREMIUM: i128 = 100;
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Asset {
+    pub token: Address,
+    /// Smallest order that sells this asset. These amounts should be worth about
+    /// the same in every asset, because they also bound what orders may ask for.
+    pub min_amount: i128,
+}
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Config {
-    pub assets: Vec<Address>,
-    /// Highest `min_rate` an order may ask for.
-    pub max_rate: i128,
+    pub assets: Vec<Asset>,
     pub batch_ledgers: u32,
     pub settle_ledgers: u32,
+}
+
+impl Config {
+    /// Whether an order fits this market. Tiny orders and absurd limits are kept
+    /// out because a few of them could spoil a batch for everyone else.
+    pub(crate) fn accepts(&self, order: &Order) -> bool {
+        if !order.terms().is_placeable(self.assets.len()) {
+            return false;
+        }
+        let smallest = |asset| self.assets.get_unchecked(asset).min_amount;
+        let (sell, buy) = (smallest(order.sell), smallest(order.buy));
+        order.amount >= sell && order.min_rate * sell <= MAX_PREMIUM * RATE_SCALE * buy
+    }
 }
 
 /// Assets are positions in [`Config::assets`].

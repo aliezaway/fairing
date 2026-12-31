@@ -25,6 +25,8 @@ pub enum Error {
     AlreadySettled = 18,
     NotSettled = 19,
     AlreadyClaimed = 20,
+    /// The token took a fee or otherwise delivered a different amount.
+    BadToken = 21,
 }
 
 impl From<Violation> for Error {

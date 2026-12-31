@@ -150,7 +150,7 @@ fn expect(tally: Tally, min_share: f64) {
 
 #[test]
 fn small_books() {
-    expect(run(1, 20_000, 2..=5, 2..=12, 1e7), 0.999);
+    expect(run(1, 20_000, 2..=5, 2..=12, 1e7), 1.0);
 }
 
 #[test]
@@ -218,12 +218,11 @@ fn no_prices_excuse_doing_nothing() {
 
 /// Someone trades with themselves at absurd rates, in currencies that nobody
 /// else touches in this batch. Every link of the chain drives prices further
-/// apart, by as much as the market's highest rate allows. Returns how many of
-/// 100 batches the solver then fails on.
-fn blocked_by_a_chain(ordinary: usize, chain: usize, highest: i128) -> u32 {
+/// apart, by up to `highest`. Returns how many batches the solver then fails on.
+fn blocked_by_a_chain(batches: u32, ordinary: usize, chain: usize, highest: i128) -> u32 {
     let mut rng = Rng(9);
     let mut blocked = 0;
-    for _ in 0..100 {
+    for _ in 0..batches {
         let mut book = market(&mut rng, ordinary, 36, 1e7);
         let mut last = 0;
         for asset in ordinary..ordinary + chain {
@@ -239,21 +238,24 @@ fn blocked_by_a_chain(ordinary: usize, chain: usize, highest: i128) -> u32 {
         }
         blocked += u32::from(solve(ordinary + chain, &book).is_none());
     }
-    println!("{ordinary} currencies, chain of {chain}, up to {highest}: {blocked} of 100 blocked");
+    println!(
+        "{ordinary} currencies, chain of {chain}, up to {highest}: {blocked} of {batches} blocked"
+    );
     blocked
 }
 
+/// The contract refuses limits that are more than 100 times off.
 #[test]
-fn a_sensible_highest_rate_defuses_absurd_limits() {
+fn limits_the_contract_allows_cannot_block_a_batch() {
     for (ordinary, chain) in [(3, 1), (3, 2), (3, 3), (3, 5), (2, 6)] {
-        assert_eq!(blocked_by_a_chain(ordinary, chain, 100), 0);
+        assert_eq!(blocked_by_a_chain(100, ordinary, chain, 100), 0);
     }
 }
 
-/// Why a market should not allow more than it needs. See docs/design.md.
+/// Why the contract refuses them. See docs/design.md.
 #[test]
-fn a_very_high_highest_rate_does_not() {
-    assert!(blocked_by_a_chain(3, 5, 1_000_000) > 50);
+fn limits_a_million_times_off_could() {
+    assert!(blocked_by_a_chain(10, 3, 5, 1_000_000) > 5);
 }
 
 /// Buyers who take any rate for something nobody sells. Before assets were

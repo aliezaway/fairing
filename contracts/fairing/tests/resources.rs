@@ -3,7 +3,7 @@
 //! Needs the Wasm file, so it is not part of the default run:
 //! `npm run build:contract && cargo test -p fairing --test resources -- --ignored --nocapture`
 
-use fairing::{FairingClient, MAX_ORDERS};
+use fairing::{Asset, FairingClient, MAX_ORDERS};
 use fairing_core::RATE_SCALE;
 use soroban_sdk::testutils::{Address as _, Ledger};
 use soroban_sdk::{token::StellarAssetClient, Address, Env, Vec};
@@ -42,12 +42,11 @@ fn a_full_batch_fits() {
                 .address()
         })
         .collect();
-    let args = (
-        Vec::from_slice(&env, &assets),
-        100 * RATE_SCALE,
-        10_u32,
-        20_u32,
-    );
+    let listed = assets.iter().cloned().map(|token| Asset {
+        token,
+        min_amount: 10_000_000,
+    });
+    let args = (Vec::from_iter(&env, listed), 10_u32, 20_u32);
     let fairing = FairingClient::new(&env, &env.register(wasm.as_slice(), args));
 
     for i in 0..MAX_ORDERS {

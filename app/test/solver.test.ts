@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CURRENCIES, HIGHEST_RATE, demoOrders, toRate, totalUsd } from '../src/lib/book.ts';
+import { CURRENCIES, demoOrders, highestRate, toRate, totalUsd } from '../src/lib/book.ts';
 import { CHEATS, findVictim } from '../src/lib/cheats.ts';
-import { RATE_SCALE, type Solution, Solver, type Terms } from '../src/lib/solver.ts';
+import { RATE_SCALE, type Solution, Solver, type Terms, UNIT } from '../src/lib/solver.ts';
 
 /**
  * The contract's four rules, written a second time from the description in
@@ -81,22 +81,20 @@ describe('solver', () => {
     expect(solver.solve(2, orders)).toBeNull();
   });
 
-  it('is hardly disturbed by a circle of absurd limits', () => {
-    const [any, highest] = [1n, toRate(HIGHEST_RATE)];
-    const absurd = (sell: number, buy: number, minRate: bigint): Terms => ({
-      sell,
-      buy,
-      amount: 1_0000000n,
-      minRate,
-    });
-    const circle = [absurd(0, 3, any), absurd(3, 0, highest)];
-    circle.push(absurd(3, 4, any), absurd(4, 3, highest));
+  it('is not blocked by a circle of absurd limits', () => {
+    // The smallest orders and the most extreme limits the example market accepts.
+    const back = (sell: number, buy: number): Terms[] => [
+      { sell, buy, amount: smallest(sell), minRate: 1n },
+      { sell: buy, buy: sell, amount: smallest(buy), minRate: toRate(highestRate(buy, sell)) },
+    ];
+    const smallest = (asset: number) => BigInt(CURRENCIES[asset]!.smallest * UNIT);
+    const circle = [...back(0, 3), ...back(3, 4)];
     let blocked = 0;
     for (let seed = 1; seed <= 100; seed++) {
       const book = demoOrders(12, 3, seed).filter((o) => o.sell < 3 && o.buy < 3);
       if (!solver.solve(CURRENCIES.length, [...book, ...circle])) blocked++;
     }
-    expect(blocked).toBeLessThanOrEqual(2);
+    expect(blocked).toBe(0);
   });
 
   it('trades about three times as much in one batch as pair by pair', () => {
