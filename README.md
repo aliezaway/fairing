@@ -27,16 +27,21 @@ Then press **Run on testnet** and watch a whole market go by in about 90 seconds
 you have [Varial](https://varialwallet.com/) (formerly Freighter), set it to Test Net and put an order of
 your own into the batch.
 
-The same show runs in a terminal, with Node 22.12 or newer and no keys or configuration:
+## How to run
+
+You need Node 22.12 or newer. There are no keys, environment variables or configuration.
 
 ```bash
+git clone https://github.com/aliezaway/fairing.git
+cd fairing
 npm install
 npm run demo
 ```
 
-It deploys a fresh market, places 24 orders from twelve firms and tries five ways to cheat. One of them
-it forces onto the ledger, so you can watch it fail in public. Then it settles honestly and pays everyone,
-with links to the transactions. `npm run dev` starts the website locally.
+`npm run demo` does in a terminal what the website does in the browser. It deploys a fresh market on
+testnet, places 24 orders from twelve firms and tries five ways to cheat. One of them it forces onto the
+ledger, so you can watch it fail in public. Then it settles honestly and pays everyone, with links to the
+transactions. `npm run dev` starts the website locally.
 
 ## Proof on testnet
 
